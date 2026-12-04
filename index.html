@@ -42,8 +42,8 @@ const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxx
 const S={camp:null,stage:'login',cat:'All',mobile:'',pin:'',name:'',qty:{},order:null,err:'',note:'',busy:false,key:null,skew:0};
 try{S.mobile=localStorage.getItem('fbm')||'';S.name=localStorage.getItem('fbn')||''}catch(e){}
 
-async function rpc(fn,args){
-  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args)});
+async function rpc(fn,args,ka){
+  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args),keepalive:!!ka});
   const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(e){}
   if(!r.ok)throw new Error((j&&j.message)||'Could not reach the server');
   return j}
@@ -73,11 +73,19 @@ async function login(){
     const r=await rpc('my_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin});
     if(r.error){S.err=r.error;S.busy=false;return draw()}
     try{localStorage.setItem('fbm',S.mobile);localStorage.setItem('fbn',S.name)}catch(e){}
-    S.order=r.order;fillQty();S.stage='home';S.note='';
+    S.order=r.order;fillQty();lastSaved=cartKey();S.stage='home';S.note='';
   }catch(e){S.err=e.message}
   S.busy=false;draw()}
 
-function chg(id,d){const v=Math.max(0,Math.round(((S.qty[id]||0)+d)*2)/2);if(v>0)S.qty[id]=v;else delete S.qty[id];draw()}
+let saveT=null,lastSaved='[]';
+const cartKey=()=>JSON.stringify(items());
+function saveSoon(){if((S.stage!=='shop'&&S.stage!=='review')||!isOpen()||(S.order&&S.order.status==='submitted'))return;clearTimeout(saveT);saveT=setTimeout(()=>autoSave(false),2500)}
+async function autoSave(ka){
+  if((S.stage!=='shop'&&S.stage!=='review')||!isOpen()||(S.order&&S.order.status==='submitted'))return;
+  const k=cartKey();if(k===lastSaved)return;
+  try{const r=await rpc('save_draft',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name,p_items:items()},ka);if(r&&!r.error){lastSaved=k;if(!r.kept_submitted)S.order=r.order}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(saveT);autoSave(true)}});
+function chg(id,d){const v=Math.max(0,Math.round(((S.qty[id]||0)+d)*2)/2);if(v>0)S.qty[id]=v;else delete S.qty[id];draw();saveSoon()}
 function setCat(c){S.cat=c;draw()}
 function toShop(){if(S.order&&S.order.status==='submitted'){S.note='Your order is submitted and can no longer be edited.';S.stage='home';return draw()}S.err='';S.note='';S.stage='shop';draw()}
 function goReview(){if(total()<=0){S.err='Choose at least one item';return draw()}S.err='';S.key=uid();S.stage='review';draw()}
@@ -98,7 +106,7 @@ async function closeOrder(){
 
 /* A. Final submission. S.key is made once per review screen, so repeated clicks or retries cannot create a second order. */
 async function submitFinal(){
-  if(S.busy)return;
+  if(S.busy)return;clearTimeout(saveT);
   if((S.name||'').trim().length<2){S.err='Enter your name before submitting';return draw()}
   if(items().length===0){S.err='Choose at least one item';return draw()}
   S.busy=true;S.err='';draw();
@@ -124,6 +132,7 @@ function draw(){
     <input inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.mobile)}" oninput="S.mobile=this.value.trim()">
     <input type="password" inputmode="numeric" maxlength="4" placeholder="4 digit PIN" oninput="S.pin=this.value.trim()">
     <input placeholder="Your name" value="${esc(S.name)}" oninput="S.name=this.value">
+    <div class="mu" style="margin-top:8px">Your cart is saved automatically while you shop, so you can come back and finish later. It is not an order until you press Submit final order. The shop may contact you about an unfinished cart.</div>
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}
     <button class="btn p" style="margin-top:12px" ${S.busy?'disabled':''} onclick="login()">${S.busy?'Please wait\u2026':'Continue'}</button></div></div>`;
     a.innerHTML=h;return}
