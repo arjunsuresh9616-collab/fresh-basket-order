@@ -79,7 +79,7 @@ async function login(){
 
 function chg(id,d){const v=Math.max(0,Math.round(((S.qty[id]||0)+d)*2)/2);if(v>0)S.qty[id]=v;else delete S.qty[id];draw()}
 function setCat(c){S.cat=c;draw()}
-function toShop(){S.err='';S.note='';S.stage='shop';draw()}
+function toShop(){if(S.order&&S.order.status==='submitted'){S.note='Your order is submitted and can no longer be edited.';S.stage='home';return draw()}S.err='';S.note='';S.stage='shop';draw()}
 function goReview(){if(total()<=0){S.err='Choose at least one item';return draw()}S.err='';S.key=uid();S.stage='review';draw()}
 
 /* B. Close Order: keep the order as a DRAFT (or keep the submitted order unchanged) and go back to the campaign page */
@@ -137,20 +137,21 @@ function draw(){
       const cl=c.status==='closed';
       h+=`<div class="card"><div class="row"><b class="sp">${st==='draft'?'Your draft (not confirmed)':cl?'Final status':'Your submitted order'}</b>${o.order_no?'<span class="mu">'+esc(o.order_no)+'</span>':''}</div>
       ${st==='draft'&&!cl?'<div class="mu">This is only a draft. It counts only after you submit the final order.</div>':''}
+      ${st==='submitted'&&!cl?'<div class="mu">Your order has been received. It can no longer be edited, but you can view it here.</div>':''}
       ${st==='draft'&&cl?'<div class="mu">The deadline passed before this draft was submitted, so it was not counted.</div>':''}
       ${o.items.map(i=>`<div class="row" style="padding:6px 0"><div class="sp"><b>${esc(i.name)}</b><div class="mu">${+i.qty} ${esc(i.unit)} \u00d7 ${inr(i.price)} = ${inr(i.amount)}</div></div>${st==='submitted'&&cl?chip(i.status):''}</div>`).join('')}
       ${cl&&st==='submitted'&&o.items.some(i=>i.status==='cancelled')?'<div class="mu">Cancelled items did not reach the group minimum order quantity (MOQ).</div>':''}
       <div class="row" style="border-top:1px solid var(--bd);padding-top:8px;margin-top:6px"><b class="sp">${cl&&st==='submitted'?'Final bill':'Estimated total'}</b><b style="font-size:20px">${inr(cl&&st==='submitted'?o.final_total:o.estimated_total)}</b></div></div>`}
-    h+=open?`<button class="btn p" onclick="toShop()">${st==='none'||st==='cancelled'?'Start ordering':'Choose items / change order'}</button>`:'';
+    h+=open&&st!=='submitted'?`<button class="btn p" onclick="toShop()">${st==='none'||st==='cancelled'?'Start ordering':'Choose items / change order'}</button>`:'';
     a.innerHTML=h+'</div>';return}
   if(S.stage==='shop'){
     const cs=cats(),cur=cs.includes(S.cat)||S.cat==='All'?S.cat:'All',ps=c.products.filter(p=>cur==='All'||(p.category||'Other')===cur);
     h+=(!open?'<div class="card err">Ordering is closed.</div>':'')
       +`<div class="layout"><nav class="cats" aria-label="Categories"><button class="${cur==='All'?'on':''}" onclick="setCat('All')">All</button>${cs.map(x=>`<button class="${cur===x?'on':''}" data-c="${esc(x)}" onclick="setCat(this.dataset.c)">${esc(x)}</button>`).join('')}</nav><div class="list">`
-      +ps.map(p=>{const q=S.qty[p.id]||0,pc=p.moq>0?Math.min(100,p.ordered/p.moq*100):100,met=p.ordered>=p.moq;
+      +(ps.map(p=>{const q=S.qty[p.id]||0,pc=p.moq>0?Math.min(100,p.ordered/p.moq*100):100,met=p.ordered>=p.moq;
         return `<div class="card"><div class="row"><div class="emo">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${inr(p.price)} / ${esc(p.unit)} \u00b7 MOQ ${p.moq} ${esc(p.unit)}</div></div>
         <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${q.toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div></div>
-        <div class="row mu" style="margin-top:6px"><span class="sp">Group: ${+p.ordered} / ${p.moq} ${esc(p.unit)} (${Math.round(p.moq>0?p.ordered/p.moq*100:100)}%)</span><span>${q>0?'Subtotal <b>'+inr(q*p.price)+'</b>':''}</span></div><div class="bar"><i class="${met?'ok':''}" style="width:${pc}%"></i></div></div>`}).join('')||'<div class="card mu">No products in this category.</div>'
+        <div class="row mu" style="margin-top:6px"><span class="sp">Group: ${+p.ordered} / ${p.moq} ${esc(p.unit)} (${Math.round(p.moq>0?p.ordered/p.moq*100:100)}%)</span><span>${q>0?'Subtotal <b>'+inr(q*p.price)+'</b>':''}</span></div><div class="bar"><i class="${met?'ok':''}" style="width:${pc}%"></i></div></div>`}).join('')||'<div class="card mu">No products in this category.</div>')
       +`</div></div>${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
       <div class="bot"><div class="in"><div class="row" style="margin-bottom:8px"><span class="sp mu">Cart total</span><b style="font-size:20px">${inr(total())}</b></div>
       <div class="row"><button class="btn p" ${open?'':'disabled'} onclick="goReview()">Review order</button><button class="btn" ${S.busy?'disabled':''} onclick="closeOrder()">${S.busy?'Saving\u2026':'Close order'}</button></div></div></div>`;
