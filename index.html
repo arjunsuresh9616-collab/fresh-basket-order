@@ -108,6 +108,7 @@ async function submitFinal(){
   }catch(e){S.err='Network problem. Press Submit final order again. It will not create a second order.'}
   S.busy=false;draw()}
 
+const confirmBox=()=>`<div style="position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px"><div class="card" style="max-width:420px;width:100%"><h3>Close this order?</h3><div class="mu" style="margin-bottom:12px">${S.order&&S.order.status==='submitted'?'Your submitted order will stay as it is.':'Your cart will be saved as a <b>draft</b>. A draft is <b>not</b> a confirmed order. Open your cart and press Submit final order before the deadline.'}</div><button class="btn p" ${S.busy?'disabled':''} onclick="S.confirmClose=false;closeOrder()">Save and close</button><button class="btn" style="margin-top:8px" onclick="S.confirmClose=false;draw()">Keep ordering</button></div></div>`;
 function head(){const c=S.camp,o=isOpen();return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${c.status==='upcoming'?'Opens '+fmt(c.opens_at):o?'Closes '+fmt(c.deadline)+' \u00b7 '+left():'Closed'}${S.stage==='shop'||S.stage==='review'?' \u00b7 Cart '+inr(total()):''}</div></header>`}
 const img=p=>p.image_url?`<img src="${esc(p.image_url)}" alt="" loading="lazy">`:esc(p.emoji||'\ud83e\udd66');
 const chip=s=>`<span class="chip ${s==='confirmed'?'c':s==='cancelled'?'x':'w'}">${s==='confirmed'?'Confirmed':s==='cancelled'?'Cancelled':'Waiting'}</span>`;
@@ -153,17 +154,16 @@ function draw(){
         <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${q.toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div></div>
         <div class="row mu" style="margin-top:6px"><span class="sp">Group: ${+p.ordered} / ${p.moq} ${esc(p.unit)} (${Math.round(p.moq>0?p.ordered/p.moq*100:100)}%)</span><span>${q>0?'Subtotal <b>'+inr(q*p.price)+'</b>':''}</span></div><div class="bar"><i class="${met?'ok':''}" style="width:${pc}%"></i></div></div>`}).join('')||'<div class="card mu">No products in this category.</div>')
       +`</div></div>${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
-      <div class="bot"><div class="in"><div class="row" style="margin-bottom:8px"><span class="sp mu">Cart total</span><b style="font-size:20px">${inr(total())}</b></div>
-      <div class="row"><button class="btn p" ${open?'':'disabled'} onclick="goReview()">Review order</button><button class="btn" ${S.busy?'disabled':''} onclick="closeOrder()">${S.busy?'Saving\u2026':'Close order'}</button></div></div></div>`;
+      <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<div class="row"><div class="sp"><div class="mu">Cart total</div><b style="font-size:20px">${inr(total())}</b></div><button class="btn" style="width:auto" ${S.busy?'disabled':''} onclick="S.confirmClose=true;draw()">Close order</button><button class="btn p" style="width:auto;min-width:130px" ${open?'':'disabled'} onclick="goReview()">Cart (${lines().length})</button></div></div></div>${S.confirmClose?confirmBox():''}`;
     a.innerHTML=h;return}
   if(S.stage==='review'){
-    h+=`<div class="card"><h3>Review order</h3>${lines().map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
+    h+=`<div class="card"><h3>Your cart</h3>${lines().map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
       <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${S.qty[p.id].toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div><b style="min-width:80px;text-align:right">${inr(S.qty[p.id]*p.price)}</b></div>`).join('')||'<div class="mu">Your cart is empty.</div>'}
       <div class="row" style="border-top:1px solid var(--bd);padding-top:8px"><b class="sp">Grand total (estimated)</b><b style="font-size:20px">${inr(total())}</b></div></div>
-    <div class="card"><b>Your details</b><input placeholder="Your name (required)" value="${esc(S.name)}" oninput="S.name=this.value"><div class="mu" style="margin-top:6px">Mobile: ${esc(S.mobile)}</div></div>
+    <div class="card"><b>Your details</b><input placeholder="Your name (required, at least 2 letters)" value="${esc(S.name)}" oninput="S.name=this.value"><div class="mu" style="margin-top:6px">Mobile: ${esc(S.mobile)}</div></div>
     <div class="card mu"><b>MOQ rules</b><br>Each item is confirmed only if the combined group quantity reaches its MOQ at the deadline (${fmt(c.deadline)}). Items that do not reach it are cancelled and removed from your bill. Nothing is billed until the deadline.</div>
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
-    <div class="bot"><div class="in"><button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Submitting\u2026':'Submit final order'}</button>
+    <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Submitting\u2026':'Submit final order'}</button>
     <button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.stage='shop';draw()">Back to products</button></div></div>`;
     a.innerHTML=h;return}
 }
