@@ -5,32 +5,41 @@
 <style>
 :root{--g:#0f5a2e;--g2:#1b7a43;--gl:#e4f5e8;--bg:#f3f7f4;--card:#fff;--tx:#14231a;--mu:#5d6f63;--bd:#d5e2d9;--rd:#d33a2c;--am:#b7791f}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1712;--card:#16231b;--tx:#e8f2ea;--mu:#97ab9d;--bd:#28392d;--gl:#1d3a27}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 "Segoe UI",Roboto,system-ui,sans-serif;padding-bottom:90px}
-header{background:var(--g);color:#fff;padding:14px 16px}header b{font-size:20px}header div{opacity:.9;font-size:14px}
-main{max-width:520px;margin:auto;padding:12px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 "Segoe UI",Roboto,system-ui,sans-serif;padding-bottom:96px}
+header{background:var(--g);color:#fff;padding:12px 16px}header b{font-size:20px}header div{opacity:.92;font-size:14px}
+.wrap{max-width:900px;margin:auto;padding:12px}
+.layout{display:flex;gap:12px;align-items:flex-start}
+.cats{width:170px;flex:none;position:sticky;top:8px}
+.cats button{display:block;width:100%;text-align:left;margin-bottom:6px;padding:11px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
+.cats button.on{background:var(--g2);color:#fff;border-color:var(--g2);font-weight:700}
+.list{flex:1;min-width:0}
+@media(max-width:640px){.layout{display:block}.cats{width:auto;position:static;display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:4px}.cats button{width:auto;white-space:nowrap;margin:0}}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
 input{font:inherit;width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);margin-top:8px}
 .btn{border:0;border-radius:12px;padding:13px 16px;font:inherit;font-weight:700;cursor:pointer;background:var(--gl);color:var(--g2);width:100%}
-.btn.p{background:var(--g2);color:#fff}.btn:disabled{opacity:.5}
+.btn.p{background:var(--g2);color:#fff}.btn:disabled{opacity:.5;cursor:not-allowed}
 .row{display:flex;align-items:center;gap:10px}.sp{flex:1}.mu{color:var(--mu);font-size:14px}
-.emo{font-size:34px}.bar{height:8px;background:var(--gl);border-radius:6px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--am)}.bar i.ok{background:var(--g2)}
+.emo{font-size:34px;width:52px;height:52px;display:flex;align-items:center;justify-content:center;flex:none}.emo img{width:52px;height:52px;object-fit:cover;border-radius:10px}
+.bar{height:8px;background:var(--gl);border-radius:6px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--am)}.bar i.ok{background:var(--g2)}
 .step{display:flex;align-items:center;gap:6px}.step button{width:38px;height:38px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:20px;cursor:pointer}.step b{min-width:42px;text-align:center}
 .bot{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--bd);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))}
-.bot .in{max-width:520px;margin:auto}.chip{border-radius:8px;padding:2px 8px;font-size:13px;font-weight:700}
-.chip.c{background:var(--gl);color:var(--g2)}.chip.x{background:#f9d7d3;color:var(--rd)}.chip.w{background:#fdf0d5;color:var(--am)}
-.err{color:var(--rd);font-weight:600;margin-top:8px}h3{margin:0 0 6px}
+.bot .in{max-width:900px;margin:auto}.bot .row{gap:8px}
+.chip{border-radius:8px;padding:2px 8px;font-size:13px;font-weight:700}.chip.c{background:var(--gl);color:var(--g2)}.chip.x{background:#f9d7d3;color:var(--rd)}.chip.w{background:#fdf0d5;color:var(--am)}
+.err{color:var(--rd);font-weight:600;margin-top:8px}.note{background:var(--gl);border-radius:12px;padding:12px;margin-bottom:10px}h3{margin:0 0 6px}
 </style></head><body>
 <div id="app"></div>
+<script src="config.js"></script>
 <script>
-/* Put your Supabase details here before publishing. Use the PUBLISHABLE key only, never the secret key. */
-const SB_URL='https://nnbfsrptiqfqaifmvyfh.supabase.co', SB_KEY='sb_publishable_GmfAU0c1bOUEkznAIHVifg_31kbV6I5';
-
+/* config.js (one file, kept in the same folder) must contain:
+   window.FB={url:'https://xxxx.supabase.co', key:'sb_publishable_...'}   <- publishable key only, never the secret key */
+const SB_URL=(window.FB&&FB.url)||'', SB_KEY=(window.FB&&FB.key)||'';
 const code=new URLSearchParams(location.search).get('c')||'';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const inr=n=>'\u20b9'+Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmt=d=>new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
-const S={camp:null,stage:'login',mobile:'',pin:'',name:'',qty:{},order:null,err:'',busy:false,skew:0};
+const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
+const S={camp:null,stage:'login',cat:'All',mobile:'',pin:'',name:'',qty:{},order:null,err:'',note:'',busy:false,key:null,skew:0};
 try{S.mobile=localStorage.getItem('fbm')||'';S.name=localStorage.getItem('fbn')||''}catch(e){}
 
 async function rpc(fn,args){
@@ -40,16 +49,20 @@ async function rpc(fn,args){
   return j}
 
 async function loadCamp(){
-  try{const c=await rpc('public_campaign',{p_code:code});if(c.error){S.err=c.error;S.camp=null}else{S.camp=c;S.skew=new Date(c.now)-Date.now();S.err=''}}
+  try{const c=await rpc('public_campaign',{p_code:code});if(c.error){S.err=c.error;S.camp=null}else{S.camp=c;S.skew=new Date(c.now)-Date.now();if(S.stage==='login')S.err=''}}
   catch(e){S.err=e.message}
-  if(S.stage==='status'&&S.camp&&closed()&&!S.fin&&S.pin){
+  if((S.stage==='home'||S.stage==='done')&&S.camp&&S.camp.status==='closed'&&!S.fin&&S.pin){
     try{const r=await rpc('my_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin});if(r&&!r.error){S.order=r.order;S.fin=true}}catch(e){}
   }
-  if(S.stage!=='login'||!S.camp)draw()}
+  if((S.stage!=='login'&&S.stage!=='review')||!S.camp)draw()}
 
-const closed=()=>!S.camp||S.camp.status!=='open'||new Date(S.camp.deadline)<=Date.now()+S.skew;
+const isOpen=()=>S.camp&&S.camp.status==='open'&&new Date(S.camp.deadline)>Date.now()+S.skew;
 const left=()=>{const ms=new Date(S.camp.deadline)-(Date.now()+S.skew);if(ms<=0)return 'closed';const m=Math.floor(ms/60000);return Math.floor(m/60)+'h '+m%60+'m left'};
 const total=()=>S.camp?S.camp.products.reduce((s,p)=>s+(S.qty[p.id]||0)*p.price,0):0;
+const lines=()=>S.camp.products.filter(p=>S.qty[p.id]>0);
+const items=()=>Object.keys(S.qty).filter(id=>S.qty[id]>0).map(id=>({cpid:+id,qty:S.qty[id]}));
+const cats=()=>{const set=[];(S.camp.categories||[]).forEach(c=>{if(S.camp.products.some(p=>p.category===c))set.push(c)});S.camp.products.forEach(p=>{const c=p.category||'Other';if(!set.includes(c))set.push(c)});return set};
+const fillQty=()=>{S.qty={};if(S.order&&S.order.status!=='cancelled')S.order.items.forEach(i=>S.qty[i.cpid]=+i.qty)};
 
 async function login(){
   S.err='';
@@ -60,67 +73,98 @@ async function login(){
     const r=await rpc('my_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin});
     if(r.error){S.err=r.error;S.busy=false;return draw()}
     try{localStorage.setItem('fbm',S.mobile);localStorage.setItem('fbn',S.name)}catch(e){}
-    S.order=r.order;S.qty={};
-    if(S.order&&S.order.status==='placed')S.order.items.forEach(i=>S.qty[i.cpid]=+i.qty);
-    S.stage=(closed()||S.order)?'status':'order';
+    S.order=r.order;fillQty();S.stage='home';S.note='';
   }catch(e){S.err=e.message}
   S.busy=false;draw()}
 
 function chg(id,d){const v=Math.max(0,Math.round(((S.qty[id]||0)+d)*2)/2);if(v>0)S.qty[id]=v;else delete S.qty[id];draw()}
-function goReview(){if(total()<=0){S.err='Choose at least one item';return draw()}S.err='';S.stage='review';draw()}
+function setCat(c){S.cat=c;draw()}
+function toShop(){S.err='';S.note='';S.stage='shop';draw()}
+function goReview(){if(total()<=0){S.err='Choose at least one item';return draw()}S.err='';S.key=uid();S.stage='review';draw()}
 
-async function place(){
-  S.busy=true;S.err='';draw();
+/* B. Close Order: keep the order as a DRAFT (or keep the submitted order unchanged) and go back to the campaign page */
+async function closeOrder(){
+  S.err='';
+  if(items().length===0){S.stage='home';S.note='Nothing was saved because your cart is empty.';return draw()}
+  S.busy=true;draw();
   try{
-    const items=Object.keys(S.qty).map(id=>({cpid:+id,qty:S.qty[id]}));
-    const r=await rpc('place_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name,p_items:items});
-    if(r.error){S.err=r.error;S.stage='order'}else{S.order=r.order;S.stage='status'}
-    await loadCamp();
-  }catch(e){S.err=e.message}
+    const r=await rpc('save_draft',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name,p_items:items()});
+    if(r.error){S.err=r.error;S.busy=false;return draw()}
+    S.order=r.order;fillQty();
+    S.note=r.kept_submitted?'Your submitted order was kept as it was. The changes you made on this screen were not saved.':'Saved as a DRAFT. This is NOT a confirmed order yet. Open Review order and press Submit final order before the deadline.';
+    S.stage='home';
+  }catch(e){S.err='Network problem. Your cart is still on this screen. Try again.'}
   S.busy=false;draw()}
 
-function head(){const c=S.camp;return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${closed()?'Closed':'Closes '+fmt(c.deadline)+' \u00b7 '+left()}</div></header>`}
+/* A. Final submission. S.key is made once per review screen, so repeated clicks or retries cannot create a second order. */
+async function submitFinal(){
+  if(S.busy)return;
+  if((S.name||'').trim().length<2){S.err='Enter your name before submitting';return draw()}
+  if(items().length===0){S.err='Choose at least one item';return draw()}
+  S.busy=true;S.err='';draw();
+  try{
+    const r=await rpc('submit_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name.trim(),p_items:items(),p_key:S.key});
+    if(r.error){S.err=r.error}else{S.order=r.order;fillQty();S.stage='done';S.key=null;try{localStorage.setItem('fbn',S.name)}catch(e){}}
+  }catch(e){S.err='Network problem. Press Submit final order again. It will not create a second order.'}
+  S.busy=false;draw()}
+
+function head(){const c=S.camp,o=isOpen();return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${c.status==='upcoming'?'Opens '+fmt(c.opens_at):o?'Closes '+fmt(c.deadline)+' \u00b7 '+left():'Closed'}${S.stage==='shop'||S.stage==='review'?' \u00b7 Cart '+inr(total()):''}</div></header>`}
+const img=p=>p.image_url?`<img src="${esc(p.image_url)}" alt="" loading="lazy">`:esc(p.emoji||'\ud83e\udd66');
+const chip=s=>`<span class="chip ${s==='confirmed'?'c':s==='cancelled'?'x':'w'}">${s==='confirmed'?'Confirmed':s==='cancelled'?'Cancelled':'Waiting'}</span>`;
 
 function draw(){
   const a=$('app');
-  if(SB_KEY.startsWith('PASTE')){a.innerHTML='<main><div class="card err">This page is not set up yet: the publishable key is missing in the file.</div></main>';return}
-  if(!code){a.innerHTML='<main><div class="card">Open this page from the link shared in your WhatsApp group.</div></main>';return}
-  if(!S.camp){a.innerHTML=`<main><div class="card">${S.err?'<span class="err">'+esc(S.err)+'</span>':'Loading\u2026'}</div></main>`;return}
-  const c=S.camp;let h=head()+'<main>';
+  if(!SB_KEY||SB_KEY.startsWith('PASTE')){a.innerHTML='<div class="wrap"><div class="card err">This page is not set up yet: config.js with the publishable key is missing.</div></div>';return}
+  if(!code){a.innerHTML='<div class="wrap"><div class="card">Open this page from the link shared in your WhatsApp group.</div></div>';return}
+  if(!S.camp){a.innerHTML=`<div class="wrap"><div class="card">${S.err?'<span class="err">'+esc(S.err)+'</span>':'Loading\u2026'}</div></div>`;return}
+  const c=S.camp,open=isOpen();let h=head()+'<div class="wrap">';
   if(S.stage==='login'){
     h+=`<div class="card"><h3>Verify your mobile number</h3><div class="mu">Enter your mobile number and a 4 digit PIN. If this is your first order, the PIN you enter now becomes your PIN. Remember it, you need it to see or change your order.</div>
-    <input id="m" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.mobile)}" oninput="S.mobile=this.value.trim()">
-    <input id="p" type="password" inputmode="numeric" maxlength="4" placeholder="4 digit PIN" oninput="S.pin=this.value.trim()">
-    <input id="n" placeholder="Your name (optional)" value="${esc(S.name)}" oninput="S.name=this.value">
+    <input inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.mobile)}" oninput="S.mobile=this.value.trim()">
+    <input type="password" inputmode="numeric" maxlength="4" placeholder="4 digit PIN" oninput="S.pin=this.value.trim()">
+    <input placeholder="Your name" value="${esc(S.name)}" oninput="S.name=this.value">
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}
-    <button class="btn p" style="margin-top:12px" ${S.busy?'disabled':''} onclick="login()">${S.busy?'Please wait\u2026':'Continue'}</button></div>`;
-    a.innerHTML=h+'</main>';return}
-  if(S.stage==='order'){
-    h+=(closed()?'<div class="card err">This campaign is closed.</div>':'')+c.products.map(p=>{
-      const pc=p.moq>0?Math.min(100,p.ordered/p.moq*100):100,met=p.ordered>=p.moq;
-      return `<div class="card"><div class="row"><div class="emo">${esc(p.emoji||'\ud83e\udd66')}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${inr(p.price)} / ${esc(p.unit)} \u00b7 MOQ ${p.moq} ${esc(p.unit)}</div></div>
-      <div class="step"><button aria-label="Less" onclick="chg(${p.id},-.5)">\u2212</button><b>${(S.qty[p.id]||0).toFixed(1)}</b><button aria-label="More" onclick="chg(${p.id},.5)">+</button></div></div>
-      <div class="mu" style="margin-top:6px">Group: ${+p.ordered} ${esc(p.unit)} / ${p.moq} ${esc(p.unit)} (${Math.round(p.moq>0?p.ordered/p.moq*100:100)}%)</div><div class="bar"><i class="${met?'ok':''}" style="width:${pc}%"></i></div></div>`}).join('')
-      +(S.err?'<div class="err">'+esc(S.err)+'</div>':'')
-      +`</main><div class="bot"><div class="in row"><div class="sp"><div class="mu">Estimated total</div><b style="font-size:20px">${inr(total())}</b></div><button class="btn p" style="width:auto" ${closed()?'disabled':''} onclick="goReview()">Review order</button></div></div>`;
+    <button class="btn p" style="margin-top:12px" ${S.busy?'disabled':''} onclick="login()">${S.busy?'Please wait\u2026':'Continue'}</button></div></div>`;
+    a.innerHTML=h;return}
+  if(S.stage==='home'||S.stage==='done'){
+    const o=S.order,st=o?o.status:'none';
+    h+=(S.stage==='done'?`<div class="note"><b>Your order is submitted.</b><div>Order ID: <b>${esc(o.order_no)}</b>. We will confirm each item after the deadline (${fmt(c.deadline)}).</div></div>`:'')
+      +(S.note?`<div class="note">${esc(S.note)}</div>`:'')
+      +`<div class="card"><h3>${esc(c.title)}</h3><div class="mu">Store: ${esc(c.location)}<br>Deadline: ${fmt(c.deadline)}${open?' \u00b7 '+left():''}</div></div>`;
+    if(c.status==='upcoming'){h+='<div class="card">Ordering has not opened yet.</div>'}
+    else if(st==='none'||st==='cancelled'){h+=`<div class="card">${st==='cancelled'?'Your order was cancelled by the shop.':'You have no order in this campaign yet.'}</div>`}
+    else{
+      const cl=c.status==='closed';
+      h+=`<div class="card"><div class="row"><b class="sp">${st==='draft'?'Your draft (not confirmed)':cl?'Final status':'Your submitted order'}</b>${o.order_no?'<span class="mu">'+esc(o.order_no)+'</span>':''}</div>
+      ${st==='draft'&&!cl?'<div class="mu">This is only a draft. It counts only after you submit the final order.</div>':''}
+      ${st==='draft'&&cl?'<div class="mu">The deadline passed before this draft was submitted, so it was not counted.</div>':''}
+      ${o.items.map(i=>`<div class="row" style="padding:6px 0"><div class="sp"><b>${esc(i.name)}</b><div class="mu">${+i.qty} ${esc(i.unit)} \u00d7 ${inr(i.price)} = ${inr(i.amount)}</div></div>${st==='submitted'&&cl?chip(i.status):''}</div>`).join('')}
+      ${cl&&st==='submitted'&&o.items.some(i=>i.status==='cancelled')?'<div class="mu">Cancelled items did not reach the group minimum order quantity (MOQ).</div>':''}
+      <div class="row" style="border-top:1px solid var(--bd);padding-top:8px;margin-top:6px"><b class="sp">${cl&&st==='submitted'?'Final bill':'Estimated total'}</b><b style="font-size:20px">${inr(cl&&st==='submitted'?o.final_total:o.estimated_total)}</b></div></div>`}
+    h+=open?`<button class="btn p" onclick="toShop()">${st==='none'||st==='cancelled'?'Start ordering':'Choose items / change order'}</button>`:'';
+    a.innerHTML=h+'</div>';return}
+  if(S.stage==='shop'){
+    const cs=cats(),cur=cs.includes(S.cat)||S.cat==='All'?S.cat:'All',ps=c.products.filter(p=>cur==='All'||(p.category||'Other')===cur);
+    h+=(!open?'<div class="card err">Ordering is closed.</div>':'')
+      +`<div class="layout"><nav class="cats" aria-label="Categories"><button class="${cur==='All'?'on':''}" onclick="setCat('All')">All</button>${cs.map(x=>`<button class="${cur===x?'on':''}" data-c="${esc(x)}" onclick="setCat(this.dataset.c)">${esc(x)}</button>`).join('')}</nav><div class="list">`
+      +ps.map(p=>{const q=S.qty[p.id]||0,pc=p.moq>0?Math.min(100,p.ordered/p.moq*100):100,met=p.ordered>=p.moq;
+        return `<div class="card"><div class="row"><div class="emo">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${inr(p.price)} / ${esc(p.unit)} \u00b7 MOQ ${p.moq} ${esc(p.unit)}</div></div>
+        <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${q.toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div></div>
+        <div class="row mu" style="margin-top:6px"><span class="sp">Group: ${+p.ordered} / ${p.moq} ${esc(p.unit)} (${Math.round(p.moq>0?p.ordered/p.moq*100:100)}%)</span><span>${q>0?'Subtotal <b>'+inr(q*p.price)+'</b>':''}</span></div><div class="bar"><i class="${met?'ok':''}" style="width:${pc}%"></i></div></div>`}).join('')||'<div class="card mu">No products in this category.</div>'
+      +`</div></div>${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
+      <div class="bot"><div class="in"><div class="row" style="margin-bottom:8px"><span class="sp mu">Cart total</span><b style="font-size:20px">${inr(total())}</b></div>
+      <div class="row"><button class="btn p" ${open?'':'disabled'} onclick="goReview()">Review order</button><button class="btn" ${S.busy?'disabled':''} onclick="closeOrder()">${S.busy?'Saving\u2026':'Close order'}</button></div></div></div>`;
     a.innerHTML=h;return}
   if(S.stage==='review'){
-    const lines=c.products.filter(p=>S.qty[p.id]);
-    h+=`<div class="card"><h3>Review order</h3>${lines.map(p=>`<div class="row" style="padding:6px 0"><div class="emo" style="font-size:26px">${esc(p.emoji||'\ud83e\udd66')}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div></div><b>${inr(S.qty[p.id]*p.price)}</b></div>`).join('')}
-    <div class="row" style="border-top:1px solid var(--bd);padding-top:8px"><b class="sp">Estimated total</b><b style="font-size:20px">${inr(total())}</b></div></div>
-    <div class="card mu">Final confirmation depends on the combined group quantity reaching each item's MOQ at the deadline. You will see the final status here after the deadline.</div>
-    ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}
-    <button class="btn p" ${S.busy?'disabled':''} onclick="place()">${S.busy?'Placing\u2026':'Place order'}</button><button class="btn" style="margin-top:8px" onclick="S.stage='order';draw()">Back</button>`;
-    a.innerHTML=h+'</main>';return}
-  /* status */
-  const o=S.order,cl=closed();
-  if(!o||o.status==='cancelled'){h+=`<div class="card">${o?'Your order was cancelled by the shop.':'You have no order in this campaign.'}</div>${cl?'':'<button class="btn p" onclick="S.stage=\'order\';draw()">Choose items</button>'}`;a.innerHTML=h+'</main>';return}
-  h+=`<div class="card" style="background:var(--gl)"><b>${cl?'Final status':'Your order is placed'}</b><div class="mu">${cl?'The deadline has passed.':'We will confirm it after the deadline: '+fmt(c.deadline)}</div></div>
-  <div class="card">${o.items.map(i=>`<div class="row" style="padding:6px 0"><div class="sp"><b>${esc(i.name)}</b><div class="mu">${+i.qty} ${esc(i.unit)} \u00d7 ${inr(i.price)}</div></div><span class="chip ${i.status==='confirmed'?'c':i.status==='cancelled'?'x':'w'}">${i.status==='confirmed'?'Confirmed':i.status==='cancelled'?'Cancelled':'Waiting'}</span></div>`).join('')}
-  ${o.items.some(i=>i.status==='cancelled')&&cl?'<div class="mu" style="margin-top:6px">Cancelled items did not reach the group minimum order quantity (MOQ).</div>':''}
-  <div class="row" style="border-top:1px solid var(--bd);padding-top:8px;margin-top:6px"><b class="sp">${cl?'Final bill':'Estimated total'}</b><b style="font-size:20px">${inr(cl?o.final_total:o.estimated_total)}</b></div></div>
-  ${cl?'':'<button class="btn" onclick="S.stage=\'order\';draw()">Change my order</button>'}`;
-  a.innerHTML=h+'</main>';
+    h+=`<div class="card"><h3>Review order</h3>${lines().map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
+      <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${S.qty[p.id].toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div><b style="min-width:80px;text-align:right">${inr(S.qty[p.id]*p.price)}</b></div>`).join('')||'<div class="mu">Your cart is empty.</div>'}
+      <div class="row" style="border-top:1px solid var(--bd);padding-top:8px"><b class="sp">Grand total (estimated)</b><b style="font-size:20px">${inr(total())}</b></div></div>
+    <div class="card"><b>Your details</b><input placeholder="Your name (required)" value="${esc(S.name)}" oninput="S.name=this.value"><div class="mu" style="margin-top:6px">Mobile: ${esc(S.mobile)}</div></div>
+    <div class="card mu"><b>MOQ rules</b><br>Each item is confirmed only if the combined group quantity reaches its MOQ at the deadline (${fmt(c.deadline)}). Items that do not reach it are cancelled and removed from your bill. Nothing is billed until the deadline.</div>
+    ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
+    <div class="bot"><div class="in"><button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Submitting\u2026':'Submit final order'}</button>
+    <button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.stage='shop';draw()">Back to products</button></div></div>`;
+    a.innerHTML=h;return}
 }
 loadCamp().then(draw);
 setInterval(loadCamp,30000);
