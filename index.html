@@ -28,8 +28,10 @@ input,textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--bd);b
 .err{color:var(--rd);font-weight:600;margin-top:8px}.note{background:var(--gl);border-radius:12px;padding:12px;margin-bottom:10px}h3{margin:0 0 6px}
 .pm{display:flex;align-items:center;gap:10px;border:1.5px solid var(--bd);border-radius:12px;padding:12px;margin-top:8px;cursor:pointer;background:var(--card)}
 .pm.on{border-color:var(--g2);background:var(--gl)}.pm input{width:20px;height:20px;margin:0}.pm b{flex:1}
+#flash{position:fixed;top:10px;left:10px;right:10px;z-index:30;background:#7a1f16;color:#fff;padding:12px 14px;border-radius:10px;font-weight:600;display:none}
 .bill div{display:flex;justify-content:space-between;padding:4px 0}.bill .tot{border-top:1px dashed var(--bd);margin-top:6px;padding-top:8px;font-weight:800}
 </style></head><body>
+<div id="flash" role="alert"></div>
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="upi.js"></script>
@@ -75,6 +77,8 @@ const ML={gpay:'Google Pay',phonepe:'PhonePe',upi:'Other UPI app',cod:'Pay on de
 const PL={pending_payment:'Pending payment',payment_initiated:'Payment initiated',pending_verification:'Pending verification',paid:'Paid',failed:'Failed',cancelled:'Cancelled',refund_initiated:'Refund initiated',refunded:'Refunded'};
 const payChip=s=>`<span class="chip ${s==='paid'?'c':(s==='failed'||s==='cancelled')?'x':'w'}">${esc(PL[s]||s)}</span>`;
 const chip=s=>`<span class="chip ${s==='confirmed'?'c':s==='cancelled'?'x':'w'}">${s==='confirmed'?'Confirmed':s==='cancelled'?'Cancelled':'Waiting'}</span>`;
+let flashT=null;
+function flash(m){const f=$('flash');if(!f||!m)return;f.textContent=m;f.style.display='block';clearTimeout(flashT);flashT=setTimeout(()=>{f.style.display='none'},9000)}
 const cart=()=>({name:S.name,mobile:S.mobile,address:S.address});
 
 /* step 1: name and mobile (no PIN, no OTP) */
@@ -124,16 +128,18 @@ async function closeOrder(){
 /* Submit final order (checkout). S.key is made once per checkout, so repeated clicks or retries cannot create a second order. */
 async function submitFinal(){
   if(S.busy)return;clearTimeout(saveT);
+  let fallback=false;
+  if(S.pref!=='cod'&&!upiOk()){S.pref='cod';fallback=true}
   if(S.name.trim().length<2)S.err='Enter your name';
   else if(S.address.trim().length<5)S.err='Enter your full delivery address';
   else if(items().length===0)S.err='Choose at least one item';
-  else if(S.pref!=='cod'&&!upiOk()){S.pref='cod';S.err='Online payment is not set up yet. Pay on delivery was selected.'}
   else S.err='';
-  if(S.err)return draw();
+  if(S.err){flash(S.err);return draw()}
   S.busy=true;draw();
   try{const r=await rpc('submit_order',{p_code:code,p_token:TOKEN,p_mobile:S.mobile,p_name:S.name.trim(),p_address:S.address.trim(),p_pref:S.pref,p_items:items(),p_key:S.key});
-    if(r.error)S.err=r.error;else{S.order=r.order;fillQty();S.stage=S.pref==='cod'?'done':'pay';S.key=null;LS.set('fbcust',cart());window.scrollTo(0,0)}}
-  catch(e){S.err='Network problem. Press the button again. It will not create a second order.'}
+    if(r.error){S.err=r.error;flash(S.err)}
+    else{S.order=r.order;fillQty();S.stage=S.pref==='cod'?'done':'pay';S.key=null;LS.set('fbcust',cart());S.note=fallback?'Online payment is not set up yet, so your order was placed as Pay on delivery.':'';window.scrollTo(0,0)}}
+  catch(e){S.err='The order could not be placed: '+e.message;flash(S.err)}
   S.busy=false;draw();
   if(S.stage==='pay'&&upiOk()&&S.pref!=='cod')campPay(S.pref)}
 
@@ -158,8 +164,8 @@ function payPanel(){
   +(S.perr?'<div class="err">'+esc(S.perr)+'</div>':'')+'</div>'}
 async function campPay(app){
   if(S.busy)return;S.busy=true;S.perr='';draw();
-  try{const r=await rpc('begin_campaign_payment',{p_code:code,p_token:TOKEN,p_method:app});if(r.error)S.perr=r.error;else{S.order=r.order;S.busy=false;draw();if(app!=='cod'&&UPI.isMobile())UPI.open(app,payCfg());return}}
-  catch(e){S.perr='Network problem. Try again.'}
+  try{const r=await rpc('begin_campaign_payment',{p_code:code,p_token:TOKEN,p_method:app});if(r.error){S.perr=r.error;flash('Payment could not start: '+r.error)}else{S.order=r.order;S.busy=false;draw();if(app!=='cod'&&UPI.isMobile())UPI.open(app,payCfg());return}}
+  catch(e){S.perr='Payment could not start: '+e.message;flash(S.perr)}
   S.busy=false;draw()}
 async function campRef(){
   const ref=($('ref')||{}).value||'';S.perr='';
@@ -224,6 +230,7 @@ function draw(){
       <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<div class="row"><div class="sp"><div class="mu">Cart total</div><b style="font-size:20px">${inr(total())}</b></div><button class="btn" style="width:auto" ${S.busy?'disabled':''} onclick="S.confirmClose=true;draw()">Close order</button><button class="btn p" style="width:auto;min-width:130px" ${open?'':'disabled'} onclick="goCheckout()">Cart (${lines().length})</button></div></div></div>${S.confirmClose?confirmBox():''}`;
     a.innerHTML=h;return}
   if(S.stage==='checkout'){
+    if(!upiOk()&&S.pref!=='cod')S.pref='cod';
     const L=lines(),pm=(k,t,sub)=>`<label class="pm ${S.pref===k?'on':''}"><input type="radio" name="pm" ${S.pref===k?'checked':''} ${k!=='cod'&&!upiOk()?'disabled':''} onchange="setPref('${k}')"><b>${t}<div class="mu" style="font-weight:400">${sub}</div></b></label>`;
     h+=`<div class="card"><b>Order summary</b>${L.map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
       <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${S.qty[p.id].toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div><b style="min-width:80px;text-align:right">${inr(S.qty[p.id]*p.price)}</b></div>`).join('')||'<div class="mu">Your cart is empty.</div>'}</div>
@@ -235,7 +242,7 @@ function draw(){
       ${upiOk()?'':'<div class="note" style="margin-top:8px">Online UPI payment is not set up yet. You can choose Pay on delivery.</div>'}
       <div class="note" style="margin-top:8px">Your order is marked Paid only after the store verifies your payment.</div></div>
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
-    <div class="bot"><div class="in"><button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Please wait\u2026':(S.pref==='cod'?'Place order':'Proceed to pay')+' \u00b7 '+inr(total())}</button>
+    <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Please wait\u2026':(S.pref==='cod'?'Place order':'Proceed to pay')+' \u00b7 '+inr(total())}</button>
     <button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.stage='shop';draw()">Back to products</button></div></div>`;
     a.innerHTML=h;return}
 }
