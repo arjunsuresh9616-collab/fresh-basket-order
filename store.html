@@ -55,6 +55,7 @@ input.f,textarea.f{width:100%;font:inherit;padding:12px;border:1px solid var(--b
 <div class="modal" id="modal" onclick="if(event.target===this)closeLoc()"><div class="box" role="dialog" aria-label="Choose location"><b>Choose your location</b><div id="locs"></div></div></div>
 <script src="config.js"></script>
 <script src="upi.js"></script>
+<script src="geo.js"></script>
 <script>
 /* config.js (same folder) must contain: window.FB={url:'https://xxxx.supabase.co', key:'sb_publishable_...'} */
 const SB_URL=(window.FB&&FB.url)||'', SB_KEY=(window.FB&&FB.key)||'';
@@ -150,7 +151,9 @@ function checkout(){
   <div class="card"><b>Delivery details</b>
     <input class="f" placeholder="Your name" value="${esc(S.f.name)}" oninput="S.f.name=this.value;saveCartSoon()">
     <input class="f" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.f.mobile)}" oninput="S.f.mobile=this.value.trim();saveCartSoon()">
-    <textarea class="f" rows="3" placeholder="Full delivery address" oninput="S.f.address=this.value;saveCartSoon()">${esc(S.f.address)}</textarea>
+    <button class="btn" style="margin-top:8px" onclick="pickPlace()">&#128205; ${S.f.lat?'Change delivery location':'Use my current location or search address'}</button>
+    ${S.f.lat?`<div class="mu" style="margin-top:6px">Exact location saved. <a href="${GEO.link(S.f.lat,S.f.lng)}" target="_blank" rel="noopener">Open in Maps</a></div>`:''}
+    <textarea class="f" rows="3" placeholder="Full delivery address (house or flat number, landmark)" oninput="S.f.address=this.value;saveCartSoon()">${esc(S.f.address)}</textarea>
     <input class="f" placeholder="Note for the store (optional)" value="${esc(S.f.note)}" oninput="S.f.note=this.value">
     <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div><div class="mu" style="margin-top:6px">Your cart is saved so you can finish later. The store may contact you about an unfinished cart.</div></div>
   <div class="card"><b>Payment method</b>
@@ -159,6 +162,7 @@ function checkout(){
     ${S.method!=='cod'&&upiOk()?'<div class="note">After you press Pay, your UPI app opens. Your order is marked Paid only after the store verifies the payment.</div>':''}</div>
   ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div style="height:70px"></div></div>
   <div class="cbar"><button ${S.busy?'disabled':''} onclick="place()"><span>${S.busy?'Please wait\u2026':(S.method==='cod'?'Place order':'Pay '+inr(payable()))}</span><span>${S.busy?'':'&#8250;'}</span></button></div>`}
+function pickPlace(){GEO.pick({onSelect:function(p){S.f.lat=p.lat;S.f.lng=p.lng;if(p.address)S.f.address=p.address;LS.set('fbform',{name:S.f.name,mobile:S.f.mobile,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});draw();saveCartSoon()}})}
 function setMethod(k){S.method=k;LS.set('fbmethod',k);draw()}
 
 async function place(){
@@ -171,9 +175,9 @@ async function place(){
   if(S.err)return draw();
   S.busy=true;draw();
   try{
-    const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:lines().map(x=>({product_id:x.p.id,qty:x.q})),p_key:S.key,p_method:S.method});
+    const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:lines().map(x=>({product_id:x.p.id,qty:x.q})),p_key:S.key,p_method:S.method,p_lat:S.f.lat||null,p_lng:S.f.lng||null});
     if(r.error)S.err=r.error;
-    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:''});window.scrollTo(0,0);
+    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:'',lat:f.lat,lng:f.lng});window.scrollTo(0,0);
       if(S.method==='cod'){S.view='done'}else{S.view='pay';S.busy=false;draw();await startPay(S.method)}}
   }catch(e){S.err='Network problem. Press the button again. It will not create a second order.'}
   S.busy=false;draw()}
