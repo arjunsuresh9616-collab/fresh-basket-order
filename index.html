@@ -116,7 +116,7 @@ async function closeOrder(){
   try{const r=await rpc('save_draft',{p_code:code,p_token:TOKEN,p_mobile:S.mobile,p_name:S.name,p_address:S.address,p_items:items(),p_pref:S.pref});
     if(r.error){S.err=r.error;S.busy=false;return draw()}
     S.order=r.order;fillQty();lastSaved=cartKey();
-    S.note=r.kept_submitted?'Your submitted order was kept as it was. The changes you made on this screen were not saved.':'Saved as a DRAFT. This is NOT a confirmed order yet. Open your cart and press Submit final order before the deadline.';
+    S.note=r.kept_submitted?'Your submitted order was kept as it was. The changes you made on this screen were not saved.':'Saved as a DRAFT. This is NOT a confirmed order yet. Open your cart and press Proceed to pay or Place order before the deadline.';
     S.stage='home'}
   catch(e){S.err='Network problem. Your cart is still on this screen. Try again.'}
   S.busy=false;draw()}
@@ -132,19 +132,21 @@ async function submitFinal(){
   if(S.err)return draw();
   S.busy=true;draw();
   try{const r=await rpc('submit_order',{p_code:code,p_token:TOKEN,p_mobile:S.mobile,p_name:S.name.trim(),p_address:S.address.trim(),p_pref:S.pref,p_items:items(),p_key:S.key});
-    if(r.error)S.err=r.error;else{S.order=r.order;fillQty();S.stage='done';S.key=null;LS.set('fbcust',cart());window.scrollTo(0,0)}}
-  catch(e){S.err='Network problem. Press Submit final order again. It will not create a second order.'}
-  S.busy=false;draw()}
+    if(r.error)S.err=r.error;else{S.order=r.order;fillQty();S.stage=S.pref==='cod'?'done':'pay';S.key=null;LS.set('fbcust',cart());window.scrollTo(0,0)}}
+  catch(e){S.err='Network problem. Press the button again. It will not create a second order.'}
+  S.busy=false;draw();
+  if(S.stage==='pay'&&upiOk()&&S.pref!=='cod')campPay(S.pref)}
 
 /* ---- UPI payment of the FINAL bill (after the campaign has closed) ---- */
-const canPay=()=>{const o=S.order;return !!(o&&o.status==='submitted'&&S.camp&&S.camp.status==='closed'&&+o.final_total>0)};
+const amountNow=()=>{const o=S.order;return +(o.payment_amount||(S.camp.status==='closed'?o.final_total:o.estimated_total))};
+const canPay=()=>{const o=S.order;return !!(o&&o.status==='submitted'&&S.camp&&['open','closed'].includes(S.camp.status)&&amountNow()>0)};
 const payOpen=()=>canPay()&&['pending_payment','payment_initiated','failed'].includes(S.order.payment_status||'pending_payment')&&S.order.payment_method!=='cod';
-const payAmt=()=>+(S.order.payment_amount||S.order.final_total);
+const payAmt=()=>amountNow();
 const payCfg=()=>({pa:S.pay.upi_id,pn:S.pay.merchant_name||'Koodai',am:payAmt(),tn:'Campaign order '+S.order.order_no,tr:S.order.order_no});
 function payPanel(){
   if(!canPay())return '';
-  const o=S.order,st=o.payment_status||'pending_payment',amt=+o.final_total,btn=(k,t)=>`<button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="campPay('${k}')">${t}</button>`,cod=o.payment_method==='cod';
-  return `<div class="card"><div class="row"><b class="sp">Payment</b>${payChip(st)}</div><div class="row" style="margin-top:6px"><span class="sp mu">Final amount to pay</span><b style="font-size:20px">${inr(amt)}</b></div>`
+  const o=S.order,st=o.payment_status||'pending_payment',amt=amountNow(),btn=(k,t)=>`<button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="campPay('${k}')">${t}</button>`,cod=o.payment_method==='cod';
+  return `<div class="card"><div class="row"><b class="sp">Payment</b>${payChip(st)}</div><div class="row" style="margin-top:6px"><span class="sp mu">${S.camp.status==='closed'?'Final amount to pay':'Estimated amount to pay now'}</span><b style="font-size:20px">${inr(amt)}</b></div>${S.camp.status==='open'&&st!=='paid'?'<div class="mu" style="margin-top:6px">You pay your estimated total now. If an item is cancelled because the group minimum (MOQ) is not reached, the difference is refunded.</div>':''}${+o.refund_due>0?'<div class="note" style="margin-top:8px"><b>Refund due: '+inr(o.refund_due)+'</b><br>Some items were cancelled because the group minimum (MOQ) was not reached. The store will refund the difference.</div>':''}`
   +(cod?`<div class="note" style="margin-top:8px">You chose <b>Pay on delivery</b>. The store marks your payment as Paid after you pay.</div>${st==='paid'?'':btn('gpay','Pay online with Google Pay instead')}`
    :payOpen()?(!upiOk()?'<div class="mu" style="margin-top:8px">Online payment is not set up yet. Please pay the store directly.</div>'
     :`${btn('gpay','Pay '+inr(amt)+' with Google Pay')}${btn('phonepe','Pay '+inr(amt)+' with PhonePe')}${btn('upi','Pay '+inr(amt)+' with another UPI app')}${btn('cod','Pay on delivery instead')}
@@ -166,7 +168,8 @@ async function campRef(){
   try{const r=await rpc('submit_campaign_payment_ref',{p_code:code,p_token:TOKEN,p_ref:ref});if(r.error)S.perr=r.error;else S.order=r.order}catch(e){S.perr='Network problem. Try again.'}
   S.busy=false;draw()}
 
-const confirmBox=()=>`<div style="position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px"><div class="card" style="max-width:420px;width:100%"><h3>Close this order?</h3><div class="mu" style="margin-bottom:12px">${locked()?'Your submitted order will stay as it is.':'Your cart will be saved as a <b>draft</b>. A draft is <b>not</b> a confirmed order. Open your cart and press Submit final order before the deadline.'}</div><button class="btn p" ${S.busy?'disabled':''} onclick="S.confirmClose=false;closeOrder()">Save and close</button><button class="btn" style="margin-top:8px" onclick="S.confirmClose=false;draw()">Keep ordering</button></div></div>`;
+function qrHook(){if(payOpen()&&upiOk()&&!UPI.isMobile()){const q=$('qr');if(q&&!q.dataset.d){q.dataset.d=1;UPI.qr(q,payCfg())}}}
+const confirmBox=()=>`<div style="position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px"><div class="card" style="max-width:420px;width:100%"><h3>Close this order?</h3><div class="mu" style="margin-bottom:12px">${locked()?'Your submitted order will stay as it is.':'Your cart will be saved as a <b>draft</b>. A draft is <b>not</b> a confirmed order. Open your cart and press Proceed to pay or Place order before the deadline.'}</div><button class="btn p" ${S.busy?'disabled':''} onclick="S.confirmClose=false;closeOrder()">Save and close</button><button class="btn" style="margin-top:8px" onclick="S.confirmClose=false;draw()">Keep ordering</button></div></div>`;
 function head(){const c=S.camp,o=isOpen();return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${c.status==='upcoming'?'Opens '+fmt(c.opens_at):o?'Closes '+fmt(c.deadline)+' \u00b7 '+left():'Closed'}${S.stage==='shop'||S.stage==='checkout'?' \u00b7 Cart '+inr(total()):''}</div></header>`}
 const img=p=>p.image_url?`<img src="${esc(p.image_url)}" alt="" loading="lazy">`:esc(p.emoji||'\ud83e\udd66');
 
@@ -177,7 +180,7 @@ function draw(){
   if(!S.camp){a.innerHTML=`<div class="wrap"><div class="card">${S.err?'<span class="err">'+esc(S.err)+'</span>':'Loading\u2026'}</div></div>`;return}
   const c=S.camp,open=isOpen();let h=head()+'<div class="wrap">';
   if(S.stage==='details'){
-    h+=`<div class="card"><h3>Your details</h3><div class="mu">Enter your name and mobile number to see today's products. No code or PIN is needed. Your cart is saved automatically while you shop, so you can come back and finish later. It is not an order until you press Submit final order. The shop may contact you about an unfinished cart.</div>
+    h+=`<div class="card"><h3>Your details</h3><div class="mu">Enter your name and mobile number to see today's products. No code or PIN is needed. Your cart is saved automatically while you shop, so you can come back and finish later. It is not an order until you submit it. The shop may contact you about an unfinished cart.</div>
     <input placeholder="Your name" value="${esc(S.name)}" oninput="S.name=this.value">
     <input inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.mobile)}" oninput="S.mobile=this.value.trim()">
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}
@@ -185,7 +188,7 @@ function draw(){
     a.innerHTML=h;return}
   if(S.stage==='home'||S.stage==='done'){
     const o=S.order,st=o?o.status:'none';
-    h+=(S.stage==='done'?`<div class="note"><b>Your order is submitted.</b><div>Order ID: <b>${esc(o.order_no)}</b>. We will confirm each item after the deadline (${fmt(c.deadline)}). You pay after that, on your final bill.</div></div>`:'')
+    h+=(S.stage==='done'?`<div class="note"><b>Your order is submitted.</b><div>Order ID: <b>${esc(o.order_no)}</b>. We will confirm each item after the deadline (${fmt(c.deadline)}). Payment: pay on delivery.</div></div>`:'')
       +(S.note?`<div class="note">${esc(S.note)}</div>`:'')
       +`<div class="card"><h3>${esc(c.title)}</h3><div class="mu">Store: ${esc(c.location)}<br>Deadline: ${fmt(c.deadline)}${open?' \u00b7 '+left():''}</div></div>`;
     if(c.status==='upcoming'){h+='<div class="card">Ordering has not opened yet.</div>'}
@@ -202,8 +205,13 @@ function draw(){
     h+=payPanel();
     h+=open&&st!=='submitted'?`<button class="btn p" onclick="toShop()">${st==='none'||st==='cancelled'?'Start ordering':'Choose items / change order'}</button>`:'';
     a.innerHTML=h+'</div>';
-    if(payOpen()&&upiOk()&&!UPI.isMobile()){const q=$('qr');if(q&&!q.dataset.d){q.dataset.d=1;UPI.qr(q,payCfg())}}
+    qrHook();
     return}
+  if(S.stage==='pay'){
+    const o=S.order;
+    h+=`<div class="card"><div class="row"><b class="sp">Order ${esc(o.order_no)}</b>${payChip(o.payment_status||'pending_payment')}</div><div class="mu">${esc(c.title)} \u00b7 ${esc(ML[o.payment_method||o.payment_pref]||'')}</div></div>`+payPanel()
+      +`<button class="btn" style="margin-top:8px" onclick="S.stage='home';draw()">Return to campaign page</button>`;
+    a.innerHTML=h+'</div>';qrHook();return}
   if(S.stage==='shop'){
     const cs=cats(),cur=cs.includes(S.cat)||S.cat==='All'?S.cat:'All',ps=c.products.filter(p=>cur==='All'||(p.category||'Other')===cur);
     h+=(!open?'<div class="card err">Ordering is closed.</div>':'')
@@ -220,14 +228,14 @@ function draw(){
     h+=`<div class="card"><b>Order summary</b>${L.map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
       <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${S.qty[p.id].toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div><b style="min-width:80px;text-align:right">${inr(S.qty[p.id]*p.price)}</b></div>`).join('')||'<div class="mu">Your cart is empty.</div>'}</div>
     <div class="card bill"><b>Bill details</b><div><span>Subtotal</span><span>${inr(total())}</span></div><div><span>Discounts and offers</span><span class="mu">No offers applied</span></div><div class="tot"><span>Final payable (estimated)</span><span>${inr(total())}</span></div>
-      <div class="mu" style="margin-top:6px">Each item is confirmed only if the combined group quantity reaches its MOQ at the deadline (${fmt(c.deadline)}). Items that do not reach it are cancelled and removed from your bill. You pay your final bill after the campaign closes.</div></div>
+      <div class="mu" style="margin-top:6px">Each item is confirmed only if the combined group quantity reaches its MOQ at the deadline (${fmt(c.deadline)}). Items that do not reach it are cancelled and removed from your bill. You pay the estimated total now. If an item is cancelled because its MOQ is not reached, the difference is refunded.</div></div>
     <div class="card"><b>Your details</b><input placeholder="Your name" value="${esc(S.name)}" oninput="S.name=this.value"><div class="mu" style="margin-top:6px">Mobile: ${esc(S.mobile)}</div>
       <textarea rows="3" placeholder="Full delivery address" oninput="S.address=this.value">${esc(S.address)}</textarea></div>
-    <div class="card"><b>Payment method</b>${pm('gpay','Google Pay','Pay with the GPay app after the campaign closes')}${pm('phonepe','PhonePe','Pay with the PhonePe app after the campaign closes')}${pm('upi','Other UPI apps','Paytm, BHIM or any UPI app')}${pm('cod','Pay on delivery','Pay when the order arrives')}
+    <div class="card"><b>Payment method</b>${pm('gpay','Google Pay','Pay now with the GPay app')}${pm('phonepe','PhonePe','Pay now with the PhonePe app')}${pm('upi','Other UPI apps','Paytm, BHIM or any UPI app')}${pm('cod','Pay on delivery','Pay when the order arrives')}
       ${upiOk()?'':'<div class="note" style="margin-top:8px">Online UPI payment is not set up yet. You can choose Pay on delivery.</div>'}
       <div class="note" style="margin-top:8px">Your order is marked Paid only after the store verifies your payment.</div></div>
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
-    <div class="bot"><div class="in"><button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Submitting\u2026':'Submit final order \u00b7 '+inr(total())}</button>
+    <div class="bot"><div class="in"><button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Please wait\u2026':(S.pref==='cod'?'Place order':'Proceed to pay')+' \u00b7 '+inr(total())}</button>
     <button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.stage='shop';draw()">Back to products</button></div></div>`;
     a.innerHTML=h;return}
 }
