@@ -15,7 +15,7 @@ header{background:var(--g);color:#fff;padding:12px 16px}header b{font-size:20px}
 .list{flex:1;min-width:0}
 @media(max-width:640px){.layout{display:block}.cats{width:auto;position:static;display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:4px}.cats button{width:auto;white-space:nowrap;margin:0}}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
-input{font:inherit;width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);margin-top:8px}
+input,textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);margin-top:8px}
 .btn{border:0;border-radius:12px;padding:13px 16px;font:inherit;font-weight:700;cursor:pointer;background:var(--gl);color:var(--g2);width:100%}
 .btn.p{background:var(--g2);color:#fff}.btn:disabled{opacity:.5;cursor:not-allowed}
 .row{display:flex;align-items:center;gap:10px}.sp{flex:1}.mu{color:var(--mu);font-size:14px}
@@ -26,13 +26,15 @@ input{font:inherit;width:100%;padding:12px;border:1px solid var(--bd);border-rad
 .bot .in{max-width:900px;margin:auto}.bot .row{gap:8px}
 .chip{border-radius:8px;padding:2px 8px;font-size:13px;font-weight:700}.chip.c{background:var(--gl);color:var(--g2)}.chip.x{background:#f9d7d3;color:var(--rd)}.chip.w{background:#fdf0d5;color:var(--am)}
 .err{color:var(--rd);font-weight:600;margin-top:8px}.note{background:var(--gl);border-radius:12px;padding:12px;margin-bottom:10px}h3{margin:0 0 6px}
+.pm{display:flex;align-items:center;gap:10px;border:1.5px solid var(--bd);border-radius:12px;padding:12px;margin-top:8px;cursor:pointer;background:var(--card)}
+.pm.on{border-color:var(--g2);background:var(--gl)}.pm input{width:20px;height:20px;margin:0}.pm b{flex:1}
+.bill div{display:flex;justify-content:space-between;padding:4px 0}.bill .tot{border-top:1px dashed var(--bd);margin-top:6px;padding-top:8px;font-weight:800}
 </style></head><body>
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="upi.js"></script>
 <script>
-/* config.js (one file, kept in the same folder) must contain:
-   window.FB={url:'https://xxxx.supabase.co', key:'sb_publishable_...'}   <- publishable key only, never the secret key */
+/* config.js (same folder) must contain: window.FB={url:'https://xxxx.supabase.co', key:'sb_publishable_...'} */
 const SB_URL=(window.FB&&FB.url)||'', SB_KEY=(window.FB&&FB.key)||'';
 const code=new URLSearchParams(location.search).get('c')||'';
 const $=id=>document.getElementById(id);
@@ -40,8 +42,11 @@ const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').rep
 const inr=n=>'\u20b9'+Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmt=d=>new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
-const S={pay:{upi_id:null,merchant_name:'Koodai'},camp:null,stage:'login',cat:'All',mobile:'',pin:'',name:'',qty:{},order:null,err:'',note:'',busy:false,key:null,skew:0};
-try{S.mobile=localStorage.getItem('fbm')||'';S.name=localStorage.getItem('fbn')||''}catch(e){}
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+/* a private token kept in this browser: it is what lets this browser see, pay for and change its own order (no PIN or OTP) */
+let TOKEN=LS.get('fbct_'+code,null);if(!TOKEN){TOKEN=uid();LS.set('fbct_'+code,TOKEN)}
+const saved=LS.get('fbcust',{});
+const S={pay:{upi_id:null,merchant_name:'Koodai'},camp:null,stage:'details',cat:'All',name:saved.name||'',mobile:saved.mobile||'',address:saved.address||'',pref:LS.get('fbpref','gpay'),qty:{},order:null,err:'',perr:'',note:'',busy:false,key:null,skew:0,confirmClose:false};
 
 async function rpc(fn,args,ka){
   const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args),keepalive:!!ka});
@@ -51,12 +56,12 @@ async function rpc(fn,args,ka){
 
 async function loadCamp(){
   try{S.pay=Object.assign(S.pay,await rpc('public_payment_config',{}))}catch(e){}
-  try{const c=await rpc('public_campaign',{p_code:code});if(c.error){S.err=c.error;S.camp=null}else{S.camp=c;S.skew=new Date(c.now)-Date.now();if(S.stage==='login')S.err=''}}
+  try{const c=await rpc('public_campaign',{p_code:code});if(c.error){S.err=c.error;S.camp=null}else{S.camp=c;S.skew=new Date(c.now)-Date.now();if(S.stage==='details')S.err=''}}
   catch(e){S.err=e.message}
-  if((S.stage==='home'||S.stage==='done')&&S.camp&&S.camp.status==='closed'&&!S.fin&&S.pin){
-    try{const r=await rpc('my_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin});if(r&&!r.error){S.order=r.order;S.fin=true}}catch(e){}
+  if((S.stage==='home'||S.stage==='done')&&S.camp&&S.camp.status==='closed'&&!S.fin){
+    try{const r=await rpc('my_order',{p_code:code,p_token:TOKEN});if(r&&!r.error){S.order=r.order;S.fin=true}}catch(e){}
   }
-  if((S.stage!=='login'&&S.stage!=='review')||!S.camp)draw()}
+  if((S.stage!=='details'&&S.stage!=='checkout')||!S.camp)draw()}
 
 const isOpen=()=>S.camp&&S.camp.status==='open'&&new Date(S.camp.deadline)>Date.now()+S.skew;
 const left=()=>{const ms=new Date(S.camp.deadline)-(Date.now()+S.skew);if(ms<=0)return 'closed';const m=Math.floor(ms/60000);return Math.floor(m/60)+'h '+m%60+'m left'};
@@ -65,73 +70,84 @@ const lines=()=>S.camp.products.filter(p=>S.qty[p.id]>0);
 const items=()=>Object.keys(S.qty).filter(id=>S.qty[id]>0).map(id=>({cpid:+id,qty:S.qty[id]}));
 const cats=()=>{const set=[];(S.camp.categories||[]).forEach(c=>{if(S.camp.products.some(p=>p.category===c))set.push(c)});S.camp.products.forEach(p=>{const c=p.category||'Other';if(!set.includes(c))set.push(c)});return set};
 const fillQty=()=>{S.qty={};if(S.order&&S.order.status!=='cancelled')S.order.items.forEach(i=>S.qty[i.cpid]=+i.qty)};
+const upiOk=()=>!!S.pay.upi_id;
+const ML={gpay:'Google Pay',phonepe:'PhonePe',upi:'Other UPI app',cod:'Pay on delivery'};
+const PL={pending_payment:'Pending payment',payment_initiated:'Payment initiated',pending_verification:'Pending verification',paid:'Paid',failed:'Failed',cancelled:'Cancelled',refund_initiated:'Refund initiated',refunded:'Refunded'};
+const payChip=s=>`<span class="chip ${s==='paid'?'c':(s==='failed'||s==='cancelled')?'x':'w'}">${esc(PL[s]||s)}</span>`;
+const chip=s=>`<span class="chip ${s==='confirmed'?'c':s==='cancelled'?'x':'w'}">${s==='confirmed'?'Confirmed':s==='cancelled'?'Cancelled':'Waiting'}</span>`;
+const cart=()=>({name:S.name,mobile:S.mobile,address:S.address});
 
-async function login(){
+/* step 1: name and mobile (no PIN, no OTP) */
+async function start(){
   S.err='';
+  if(S.name.trim().length<2){S.err='Enter your name';return draw()}
   if(!/^[0-9]{10}$/.test(S.mobile)){S.err='Enter your 10 digit mobile number';return draw()}
-  if(!/^[0-9]{4}$/.test(S.pin)){S.err='PIN must be 4 digits';return draw()}
   S.busy=true;draw();
-  try{
-    const r=await rpc('my_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin});
-    if(r.error){S.err=r.error;S.busy=false;return draw()}
-    try{localStorage.setItem('fbm',S.mobile);localStorage.setItem('fbn',S.name)}catch(e){}
-    S.order=r.order;fillQty();lastSaved=cartKey();S.stage='home';S.note='';
-  }catch(e){S.err=e.message}
+  try{const r=await rpc('my_order',{p_code:code,p_token:TOKEN});if(r.error){S.err=r.error;S.busy=false;return draw()}
+    LS.set('fbcust',cart());S.order=r.order;fillQty();lastSaved=cartKey();
+    if(S.order&&S.order.address&&!S.address)S.address=S.order.address;
+    if(S.order&&S.order.payment_pref)S.pref=S.order.payment_pref;
+    S.stage='home';S.note=''}
+  catch(e){S.err=e.message}
   S.busy=false;draw()}
 
+/* the cart is saved automatically as a DRAFT while the customer shops (a draft is not an order) */
 let saveT=null,lastSaved='[]';
 const cartKey=()=>JSON.stringify(items());
-function saveSoon(){if((S.stage!=='shop'&&S.stage!=='review')||!isOpen()||(S.order&&S.order.status==='submitted'))return;clearTimeout(saveT);saveT=setTimeout(()=>autoSave(false),2500)}
+const locked=()=>S.order&&S.order.status==='submitted';
+function saveSoon(){if((S.stage!=='shop'&&S.stage!=='checkout')||!isOpen()||locked())return;clearTimeout(saveT);saveT=setTimeout(()=>autoSave(false),2500)}
 async function autoSave(ka){
-  if((S.stage!=='shop'&&S.stage!=='review')||!isOpen()||(S.order&&S.order.status==='submitted'))return;
+  if((S.stage!=='shop'&&S.stage!=='checkout')||!isOpen()||locked())return;
   const k=cartKey();if(k===lastSaved)return;
-  try{const r=await rpc('save_draft',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name,p_items:items()},ka);if(r&&!r.error){lastSaved=k;if(!r.kept_submitted)S.order=r.order}}catch(e){}}
+  try{const r=await rpc('save_draft',{p_code:code,p_token:TOKEN,p_mobile:S.mobile,p_name:S.name,p_address:S.address,p_items:items(),p_pref:S.pref},ka);if(r&&!r.error){lastSaved=k;if(!r.kept_submitted)S.order=r.order}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(saveT);autoSave(true)}});
+
 function chg(id,d){const v=Math.max(0,Math.round(((S.qty[id]||0)+d)*2)/2);if(v>0)S.qty[id]=v;else delete S.qty[id];draw();saveSoon()}
 function setCat(c){S.cat=c;draw()}
-function toShop(){if(S.order&&S.order.status==='submitted'){S.note='Your order is submitted and can no longer be edited.';S.stage='home';return draw()}S.err='';S.note='';S.stage='shop';draw()}
-function goReview(){if(total()<=0){S.err='Choose at least one item';return draw()}S.err='';S.key=uid();S.stage='review';draw()}
+function toShop(){if(locked()){S.note='Your order is submitted and can no longer be edited.';S.stage='home';return draw()}S.err='';S.note='';S.stage='shop';draw()}
+function goCheckout(){if(total()<=0){S.err='Choose at least one item';return draw()}S.err='';S.key=uid();S.stage='checkout';window.scrollTo(0,0);draw()}
+function setPref(k){S.pref=k;LS.set('fbpref',k);draw()}
 
-/* B. Close Order: keep the order as a DRAFT (or keep the submitted order unchanged) and go back to the campaign page */
+/* Close order: keep the cart as a DRAFT and go back to the campaign page */
 async function closeOrder(){
   S.err='';
   if(items().length===0){S.stage='home';S.note='Nothing was saved because your cart is empty.';return draw()}
   S.busy=true;draw();
-  try{
-    const r=await rpc('save_draft',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name,p_items:items()});
+  try{const r=await rpc('save_draft',{p_code:code,p_token:TOKEN,p_mobile:S.mobile,p_name:S.name,p_address:S.address,p_items:items(),p_pref:S.pref});
     if(r.error){S.err=r.error;S.busy=false;return draw()}
-    S.order=r.order;fillQty();
-    S.note=r.kept_submitted?'Your submitted order was kept as it was. The changes you made on this screen were not saved.':'Saved as a DRAFT. This is NOT a confirmed order yet. Open Review order and press Submit final order before the deadline.';
-    S.stage='home';
-  }catch(e){S.err='Network problem. Your cart is still on this screen. Try again.'}
+    S.order=r.order;fillQty();lastSaved=cartKey();
+    S.note=r.kept_submitted?'Your submitted order was kept as it was. The changes you made on this screen were not saved.':'Saved as a DRAFT. This is NOT a confirmed order yet. Open your cart and press Submit final order before the deadline.';
+    S.stage='home'}
+  catch(e){S.err='Network problem. Your cart is still on this screen. Try again.'}
   S.busy=false;draw()}
 
-/* A. Final submission. S.key is made once per review screen, so repeated clicks or retries cannot create a second order. */
+/* Submit final order (checkout). S.key is made once per checkout, so repeated clicks or retries cannot create a second order. */
 async function submitFinal(){
   if(S.busy)return;clearTimeout(saveT);
-  if((S.name||'').trim().length<2){S.err='Enter your name before submitting';return draw()}
-  if(items().length===0){S.err='Choose at least one item';return draw()}
-  S.busy=true;S.err='';draw();
-  try{
-    const r=await rpc('submit_order',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_name:S.name.trim(),p_items:items(),p_key:S.key});
-    if(r.error){S.err=r.error}else{S.order=r.order;fillQty();S.stage='done';S.key=null;try{localStorage.setItem('fbn',S.name)}catch(e){}}
-  }catch(e){S.err='Network problem. Press Submit final order again. It will not create a second order.'}
+  if(S.name.trim().length<2)S.err='Enter your name';
+  else if(S.address.trim().length<5)S.err='Enter your full delivery address';
+  else if(items().length===0)S.err='Choose at least one item';
+  else if(S.pref!=='cod'&&!upiOk()){S.pref='cod';S.err='Online payment is not set up yet. Pay on delivery was selected.'}
+  else S.err='';
+  if(S.err)return draw();
+  S.busy=true;draw();
+  try{const r=await rpc('submit_order',{p_code:code,p_token:TOKEN,p_mobile:S.mobile,p_name:S.name.trim(),p_address:S.address.trim(),p_pref:S.pref,p_items:items(),p_key:S.key});
+    if(r.error)S.err=r.error;else{S.order=r.order;fillQty();S.stage='done';S.key=null;LS.set('fbcust',cart());window.scrollTo(0,0)}}
+  catch(e){S.err='Network problem. Press Submit final order again. It will not create a second order.'}
   S.busy=false;draw()}
 
-const confirmBox=()=>`<div style="position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px"><div class="card" style="max-width:420px;width:100%"><h3>Close this order?</h3><div class="mu" style="margin-bottom:12px">${S.order&&S.order.status==='submitted'?'Your submitted order will stay as it is.':'Your cart will be saved as a <b>draft</b>. A draft is <b>not</b> a confirmed order. Open your cart and press Submit final order before the deadline.'}</div><button class="btn p" ${S.busy?'disabled':''} onclick="S.confirmClose=false;closeOrder()">Save and close</button><button class="btn" style="margin-top:8px" onclick="S.confirmClose=false;draw()">Keep ordering</button></div></div>`;
 /* ---- UPI payment of the FINAL bill (after the campaign has closed) ---- */
-const PL={pending_payment:'Pending payment',payment_initiated:'Payment initiated',pending_verification:'Pending verification',paid:'Paid',failed:'Failed',cancelled:'Cancelled',refund_initiated:'Refund initiated',refunded:'Refunded'};
-const payChip=s=>`<span class="chip ${s==='paid'?'c':(s==='failed'||s==='cancelled')?'x':'w'}">${esc(PL[s]||s)}</span>`;
 const canPay=()=>{const o=S.order;return !!(o&&o.status==='submitted'&&S.camp&&S.camp.status==='closed'&&+o.final_total>0)};
-const payOpen=()=>canPay()&&['pending_payment','payment_initiated','failed'].includes(S.order.payment_status||'pending_payment');
+const payOpen=()=>canPay()&&['pending_payment','payment_initiated','failed'].includes(S.order.payment_status||'pending_payment')&&S.order.payment_method!=='cod';
 const payAmt=()=>+(S.order.payment_amount||S.order.final_total);
 const payCfg=()=>({pa:S.pay.upi_id,pn:S.pay.merchant_name||'Koodai',am:payAmt(),tn:'Campaign order '+S.order.order_no,tr:S.order.order_no});
 function payPanel(){
   if(!canPay())return '';
-  const o=S.order,st=o.payment_status||'pending_payment',amt=payAmt(),btn=(k,t)=>`<button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="campPay('${k}')">${t}</button>`;
+  const o=S.order,st=o.payment_status||'pending_payment',amt=+o.final_total,btn=(k,t)=>`<button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="campPay('${k}')">${t}</button>`,cod=o.payment_method==='cod';
   return `<div class="card"><div class="row"><b class="sp">Payment</b>${payChip(st)}</div><div class="row" style="margin-top:6px"><span class="sp mu">Final amount to pay</span><b style="font-size:20px">${inr(amt)}</b></div>`
-  +(payOpen()?(!S.pay.upi_id?'<div class="mu" style="margin-top:8px">Online payment is not set up yet. Please pay the store directly.</div>'
-    :`${btn('gpay','Pay '+inr(amt)+' with Google Pay')}${btn('phonepe','Pay '+inr(amt)+' with PhonePe')}${btn('upi','Pay '+inr(amt)+' with another UPI app')}
+  +(cod?`<div class="note" style="margin-top:8px">You chose <b>Pay on delivery</b>. The store marks your payment as Paid after you pay.</div>${st==='paid'?'':btn('gpay','Pay online with Google Pay instead')}`
+   :payOpen()?(!upiOk()?'<div class="mu" style="margin-top:8px">Online payment is not set up yet. Please pay the store directly.</div>'
+    :`${btn('gpay','Pay '+inr(amt)+' with Google Pay')}${btn('phonepe','Pay '+inr(amt)+' with PhonePe')}${btn('upi','Pay '+inr(amt)+' with another UPI app')}${btn('cod','Pay on delivery instead')}
     ${UPI.isMobile()?'':'<div style="display:flex;justify-content:center;padding:10px" id="qr"></div><div class="mu" style="text-align:center">On a computer? Scan this QR code with any UPI app on your phone.</div>'}
     <div class="mu" style="margin-top:8px">If the app does not open, try another option. Not every phone opens every app from a web page.</div>
     <div style="margin-top:10px"><b>Already paid?</b><div class="mu">Enter the UPI transaction ID shown in your payment app.</div><input id="ref" placeholder="UPI transaction ID (12 digits)" autocomplete="off"><button class="btn p" style="margin-top:10px" ${S.busy?'disabled':''} onclick="campRef()">I have paid</button></div>`)
@@ -140,18 +156,19 @@ function payPanel(){
   +(S.perr?'<div class="err">'+esc(S.perr)+'</div>':'')+'</div>'}
 async function campPay(app){
   if(S.busy)return;S.busy=true;S.perr='';draw();
-  try{const r=await rpc('begin_campaign_payment',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_method:app});if(r.error)S.perr=r.error;else{S.order=r.order;S.busy=false;draw();if(UPI.isMobile())UPI.open(app,payCfg());return}}
+  try{const r=await rpc('begin_campaign_payment',{p_code:code,p_token:TOKEN,p_method:app});if(r.error)S.perr=r.error;else{S.order=r.order;S.busy=false;draw();if(app!=='cod'&&UPI.isMobile())UPI.open(app,payCfg());return}}
   catch(e){S.perr='Network problem. Try again.'}
   S.busy=false;draw()}
 async function campRef(){
   const ref=($('ref')||{}).value||'';S.perr='';
   if(!ref.trim()){S.perr='Enter the UPI transaction ID from your payment app';return draw()}
   S.busy=true;draw();
-  try{const r=await rpc('submit_campaign_payment_ref',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_ref:ref});if(r.error)S.perr=r.error;else S.order=r.order}catch(e){S.perr='Network problem. Try again.'}
+  try{const r=await rpc('submit_campaign_payment_ref',{p_code:code,p_token:TOKEN,p_ref:ref});if(r.error)S.perr=r.error;else S.order=r.order}catch(e){S.perr='Network problem. Try again.'}
   S.busy=false;draw()}
-function head(){const c=S.camp,o=isOpen();return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${c.status==='upcoming'?'Opens '+fmt(c.opens_at):o?'Closes '+fmt(c.deadline)+' \u00b7 '+left():'Closed'}${S.stage==='shop'||S.stage==='review'?' \u00b7 Cart '+inr(total()):''}</div></header>`}
+
+const confirmBox=()=>`<div style="position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px"><div class="card" style="max-width:420px;width:100%"><h3>Close this order?</h3><div class="mu" style="margin-bottom:12px">${locked()?'Your submitted order will stay as it is.':'Your cart will be saved as a <b>draft</b>. A draft is <b>not</b> a confirmed order. Open your cart and press Submit final order before the deadline.'}</div><button class="btn p" ${S.busy?'disabled':''} onclick="S.confirmClose=false;closeOrder()">Save and close</button><button class="btn" style="margin-top:8px" onclick="S.confirmClose=false;draw()">Keep ordering</button></div></div>`;
+function head(){const c=S.camp,o=isOpen();return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${c.status==='upcoming'?'Opens '+fmt(c.opens_at):o?'Closes '+fmt(c.deadline)+' \u00b7 '+left():'Closed'}${S.stage==='shop'||S.stage==='checkout'?' \u00b7 Cart '+inr(total()):''}</div></header>`}
 const img=p=>p.image_url?`<img src="${esc(p.image_url)}" alt="" loading="lazy">`:esc(p.emoji||'\ud83e\udd66');
-const chip=s=>`<span class="chip ${s==='confirmed'?'c':s==='cancelled'?'x':'w'}">${s==='confirmed'?'Confirmed':s==='cancelled'?'Cancelled':'Waiting'}</span>`;
 
 function draw(){
   const a=$('app');
@@ -159,18 +176,16 @@ function draw(){
   if(!code){a.innerHTML='<div class="wrap"><div class="card">Open this page from the link shared in your WhatsApp group.</div></div>';return}
   if(!S.camp){a.innerHTML=`<div class="wrap"><div class="card">${S.err?'<span class="err">'+esc(S.err)+'</span>':'Loading\u2026'}</div></div>`;return}
   const c=S.camp,open=isOpen();let h=head()+'<div class="wrap">';
-  if(S.stage==='login'){
-    h+=`<div class="card"><h3>Verify your mobile number</h3><div class="mu">Enter your mobile number and a 4 digit PIN. If this is your first order, the PIN you enter now becomes your PIN. Remember it, you need it to see or change your order.</div>
-    <input inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.mobile)}" oninput="S.mobile=this.value.trim()">
-    <input type="password" inputmode="numeric" maxlength="4" placeholder="4 digit PIN" oninput="S.pin=this.value.trim()">
+  if(S.stage==='details'){
+    h+=`<div class="card"><h3>Your details</h3><div class="mu">Enter your name and mobile number to see today's products. No code or PIN is needed. Your cart is saved automatically while you shop, so you can come back and finish later. It is not an order until you press Submit final order. The shop may contact you about an unfinished cart.</div>
     <input placeholder="Your name" value="${esc(S.name)}" oninput="S.name=this.value">
-    <div class="mu" style="margin-top:8px">Your cart is saved automatically while you shop, so you can come back and finish later. It is not an order until you press Submit final order. The shop may contact you about an unfinished cart.</div>
+    <input inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.mobile)}" oninput="S.mobile=this.value.trim()">
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}
-    <button class="btn p" style="margin-top:12px" ${S.busy?'disabled':''} onclick="login()">${S.busy?'Please wait\u2026':'Continue'}</button></div></div>`;
+    <button class="btn p" style="margin-top:12px" ${S.busy?'disabled':''} onclick="start()">${S.busy?'Please wait\u2026':'Continue'}</button></div></div>`;
     a.innerHTML=h;return}
   if(S.stage==='home'||S.stage==='done'){
     const o=S.order,st=o?o.status:'none';
-    h+=(S.stage==='done'?`<div class="note"><b>Your order is submitted.</b><div>Order ID: <b>${esc(o.order_no)}</b>. We will confirm each item after the deadline (${fmt(c.deadline)}).</div></div>`:'')
+    h+=(S.stage==='done'?`<div class="note"><b>Your order is submitted.</b><div>Order ID: <b>${esc(o.order_no)}</b>. We will confirm each item after the deadline (${fmt(c.deadline)}). You pay after that, on your final bill.</div></div>`:'')
       +(S.note?`<div class="note">${esc(S.note)}</div>`:'')
       +`<div class="card"><h3>${esc(c.title)}</h3><div class="mu">Store: ${esc(c.location)}<br>Deadline: ${fmt(c.deadline)}${open?' \u00b7 '+left():''}</div></div>`;
     if(c.status==='upcoming'){h+='<div class="card">Ordering has not opened yet.</div>'}
@@ -179,7 +194,7 @@ function draw(){
       const cl=c.status==='closed';
       h+=`<div class="card"><div class="row"><b class="sp">${st==='draft'?'Your draft (not confirmed)':cl?'Final status':'Your submitted order'}</b>${o.order_no?'<span class="mu">'+esc(o.order_no)+'</span>':''}</div>
       ${st==='draft'&&!cl?'<div class="mu">This is only a draft. It counts only after you submit the final order.</div>':''}
-      ${st==='submitted'&&!cl?'<div class="mu">Your order has been received. It can no longer be edited, but you can view it here.</div>':''}
+      ${st==='submitted'&&!cl?'<div class="mu">Your order has been received. It can no longer be edited, but you can view it here. Payment method chosen: '+esc(ML[o.payment_pref]||'')+'.</div>':''}
       ${st==='draft'&&cl?'<div class="mu">The deadline passed before this draft was submitted, so it was not counted.</div>':''}
       ${o.items.map(i=>`<div class="row" style="padding:6px 0"><div class="sp"><b>${esc(i.name)}</b><div class="mu">${+i.qty} ${esc(i.unit)} \u00d7 ${inr(i.price)} = ${inr(i.amount)}</div></div>${st==='submitted'&&cl?chip(i.status):''}</div>`).join('')}
       ${cl&&st==='submitted'&&o.items.some(i=>i.status==='cancelled')?'<div class="mu">Cancelled items did not reach the group minimum order quantity (MOQ).</div>':''}
@@ -187,7 +202,7 @@ function draw(){
     h+=payPanel();
     h+=open&&st!=='submitted'?`<button class="btn p" onclick="toShop()">${st==='none'||st==='cancelled'?'Start ordering':'Choose items / change order'}</button>`:'';
     a.innerHTML=h+'</div>';
-    if(payOpen()&&!UPI.isMobile()&&S.pay.upi_id){const q=$('qr');if(q&&!q.dataset.d){q.dataset.d=1;UPI.qr(q,payCfg())}}
+    if(payOpen()&&upiOk()&&!UPI.isMobile()){const q=$('qr');if(q&&!q.dataset.d){q.dataset.d=1;UPI.qr(q,payCfg())}}
     return}
   if(S.stage==='shop'){
     const cs=cats(),cur=cs.includes(S.cat)||S.cat==='All'?S.cat:'All',ps=c.products.filter(p=>cur==='All'||(p.category||'Other')===cur);
@@ -197,17 +212,22 @@ function draw(){
         return `<div class="card"><div class="row"><div class="emo">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${inr(p.price)} / ${esc(p.unit)} \u00b7 MOQ ${p.moq} ${esc(p.unit)}</div></div>
         <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${q.toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div></div>
         <div class="row mu" style="margin-top:6px"><span class="sp">Group: ${+p.ordered} / ${p.moq} ${esc(p.unit)} (${Math.round(p.moq>0?p.ordered/p.moq*100:100)}%)</span><span>${q>0?'Subtotal <b>'+inr(q*p.price)+'</b>':''}</span></div><div class="bar"><i class="${met?'ok':''}" style="width:${pc}%"></i></div></div>`}).join('')||'<div class="card mu">No products in this category.</div>')
-      +`</div></div>${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
-      <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<div class="row"><div class="sp"><div class="mu">Cart total</div><b style="font-size:20px">${inr(total())}</b></div><button class="btn" style="width:auto" ${S.busy?'disabled':''} onclick="S.confirmClose=true;draw()">Close order</button><button class="btn p" style="width:auto;min-width:130px" ${open?'':'disabled'} onclick="goReview()">Cart (${lines().length})</button></div></div></div>${S.confirmClose?confirmBox():''}`;
+      +`</div></div></div>
+      <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<div class="row"><div class="sp"><div class="mu">Cart total</div><b style="font-size:20px">${inr(total())}</b></div><button class="btn" style="width:auto" ${S.busy?'disabled':''} onclick="S.confirmClose=true;draw()">Close order</button><button class="btn p" style="width:auto;min-width:130px" ${open?'':'disabled'} onclick="goCheckout()">Cart (${lines().length})</button></div></div></div>${S.confirmClose?confirmBox():''}`;
     a.innerHTML=h;return}
-  if(S.stage==='review'){
-    h+=`<div class="card"><h3>Your cart</h3>${lines().map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
-      <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${S.qty[p.id].toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div><b style="min-width:80px;text-align:right">${inr(S.qty[p.id]*p.price)}</b></div>`).join('')||'<div class="mu">Your cart is empty.</div>'}
-      <div class="row" style="border-top:1px solid var(--bd);padding-top:8px"><b class="sp">Grand total (estimated)</b><b style="font-size:20px">${inr(total())}</b></div></div>
-    <div class="card"><b>Your details</b><input placeholder="Your name (required, at least 2 letters)" value="${esc(S.name)}" oninput="S.name=this.value"><div class="mu" style="margin-top:6px">Mobile: ${esc(S.mobile)}</div></div>
-    <div class="card mu"><b>MOQ rules</b><br>Each item is confirmed only if the combined group quantity reaches its MOQ at the deadline (${fmt(c.deadline)}). Items that do not reach it are cancelled and removed from your bill. Nothing is billed until the deadline.</div>
+  if(S.stage==='checkout'){
+    const L=lines(),pm=(k,t,sub)=>`<label class="pm ${S.pref===k?'on':''}"><input type="radio" name="pm" ${S.pref===k?'checked':''} ${k!=='cod'&&!upiOk()?'disabled':''} onchange="setPref('${k}')"><b>${t}<div class="mu" style="font-weight:400">${sub}</div></b></label>`;
+    h+=`<div class="card"><b>Order summary</b>${L.map(p=>`<div class="row" style="padding:8px 0"><div class="emo" style="width:40px;height:40px;font-size:26px">${img(p)}</div><div class="sp"><b>${esc(p.name)}</b><div class="mu">${S.qty[p.id]} ${esc(p.unit)} \u00d7 ${inr(p.price)}</div><div class="mu">Group MOQ: ${p.moq} ${esc(p.unit)}</div></div>
+      <div class="step"><button aria-label="Less ${esc(p.name)}" onclick="chg(${p.id},-.5)">\u2212</button><b>${S.qty[p.id].toFixed(1)}</b><button aria-label="More ${esc(p.name)}" onclick="chg(${p.id},.5)">+</button></div><b style="min-width:80px;text-align:right">${inr(S.qty[p.id]*p.price)}</b></div>`).join('')||'<div class="mu">Your cart is empty.</div>'}</div>
+    <div class="card bill"><b>Bill details</b><div><span>Subtotal</span><span>${inr(total())}</span></div><div><span>Discounts and offers</span><span class="mu">No offers applied</span></div><div class="tot"><span>Final payable (estimated)</span><span>${inr(total())}</span></div>
+      <div class="mu" style="margin-top:6px">Each item is confirmed only if the combined group quantity reaches its MOQ at the deadline (${fmt(c.deadline)}). Items that do not reach it are cancelled and removed from your bill. You pay your final bill after the campaign closes.</div></div>
+    <div class="card"><b>Your details</b><input placeholder="Your name" value="${esc(S.name)}" oninput="S.name=this.value"><div class="mu" style="margin-top:6px">Mobile: ${esc(S.mobile)}</div>
+      <textarea rows="3" placeholder="Full delivery address" oninput="S.address=this.value">${esc(S.address)}</textarea></div>
+    <div class="card"><b>Payment method</b>${pm('gpay','Google Pay','Pay with the GPay app after the campaign closes')}${pm('phonepe','PhonePe','Pay with the PhonePe app after the campaign closes')}${pm('upi','Other UPI apps','Paytm, BHIM or any UPI app')}${pm('cod','Pay on delivery','Pay when the order arrives')}
+      ${upiOk()?'':'<div class="note" style="margin-top:8px">Online UPI payment is not set up yet. You can choose Pay on delivery.</div>'}
+      <div class="note" style="margin-top:8px">Your order is marked Paid only after the store verifies your payment.</div></div>
     ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}</div>
-    <div class="bot"><div class="in">${S.err?'<div class="err" style="margin:0 0 8px">'+esc(S.err)+'</div>':''}<button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Submitting\u2026':'Submit final order'}</button>
+    <div class="bot"><div class="in"><button class="btn p" ${S.busy||!isOpen()?'disabled':''} onclick="submitFinal()">${S.busy?'Submitting\u2026':'Submit final order \u00b7 '+inr(total())}</button>
     <button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.stage='shop';draw()">Back to products</button></div></div>`;
     a.innerHTML=h;return}
 }
