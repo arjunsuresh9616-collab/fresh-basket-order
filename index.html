@@ -29,6 +29,7 @@ input{font:inherit;width:100%;padding:12px;border:1px solid var(--bd);border-rad
 </style></head><body>
 <div id="app"></div>
 <script src="config.js"></script>
+<script src="upi.js"></script>
 <script>
 /* config.js (one file, kept in the same folder) must contain:
    window.FB={url:'https://xxxx.supabase.co', key:'sb_publishable_...'}   <- publishable key only, never the secret key */
@@ -39,7 +40,7 @@ const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').rep
 const inr=n=>'\u20b9'+Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmt=d=>new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
-const S={camp:null,stage:'login',cat:'All',mobile:'',pin:'',name:'',qty:{},order:null,err:'',note:'',busy:false,key:null,skew:0};
+const S={pay:{upi_id:null,merchant_name:'Koodai'},camp:null,stage:'login',cat:'All',mobile:'',pin:'',name:'',qty:{},order:null,err:'',note:'',busy:false,key:null,skew:0};
 try{S.mobile=localStorage.getItem('fbm')||'';S.name=localStorage.getItem('fbn')||''}catch(e){}
 
 async function rpc(fn,args,ka){
@@ -49,6 +50,7 @@ async function rpc(fn,args,ka){
   return j}
 
 async function loadCamp(){
+  try{S.pay=Object.assign(S.pay,await rpc('public_payment_config',{}))}catch(e){}
   try{const c=await rpc('public_campaign',{p_code:code});if(c.error){S.err=c.error;S.camp=null}else{S.camp=c;S.skew=new Date(c.now)-Date.now();if(S.stage==='login')S.err=''}}
   catch(e){S.err=e.message}
   if((S.stage==='home'||S.stage==='done')&&S.camp&&S.camp.status==='closed'&&!S.fin&&S.pin){
@@ -117,6 +119,36 @@ async function submitFinal(){
   S.busy=false;draw()}
 
 const confirmBox=()=>`<div style="position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px"><div class="card" style="max-width:420px;width:100%"><h3>Close this order?</h3><div class="mu" style="margin-bottom:12px">${S.order&&S.order.status==='submitted'?'Your submitted order will stay as it is.':'Your cart will be saved as a <b>draft</b>. A draft is <b>not</b> a confirmed order. Open your cart and press Submit final order before the deadline.'}</div><button class="btn p" ${S.busy?'disabled':''} onclick="S.confirmClose=false;closeOrder()">Save and close</button><button class="btn" style="margin-top:8px" onclick="S.confirmClose=false;draw()">Keep ordering</button></div></div>`;
+/* ---- UPI payment of the FINAL bill (after the campaign has closed) ---- */
+const PL={pending_payment:'Pending payment',payment_initiated:'Payment initiated',pending_verification:'Pending verification',paid:'Paid',failed:'Failed',cancelled:'Cancelled',refund_initiated:'Refund initiated',refunded:'Refunded'};
+const payChip=s=>`<span class="chip ${s==='paid'?'c':(s==='failed'||s==='cancelled')?'x':'w'}">${esc(PL[s]||s)}</span>`;
+const canPay=()=>{const o=S.order;return !!(o&&o.status==='submitted'&&S.camp&&S.camp.status==='closed'&&+o.final_total>0)};
+const payOpen=()=>canPay()&&['pending_payment','payment_initiated','failed'].includes(S.order.payment_status||'pending_payment');
+const payAmt=()=>+(S.order.payment_amount||S.order.final_total);
+const payCfg=()=>({pa:S.pay.upi_id,pn:S.pay.merchant_name||'Koodai',am:payAmt(),tn:'Campaign order '+S.order.order_no,tr:S.order.order_no});
+function payPanel(){
+  if(!canPay())return '';
+  const o=S.order,st=o.payment_status||'pending_payment',amt=payAmt(),btn=(k,t)=>`<button class="btn" style="margin-top:8px" ${S.busy?'disabled':''} onclick="campPay('${k}')">${t}</button>`;
+  return `<div class="card"><div class="row"><b class="sp">Payment</b>${payChip(st)}</div><div class="row" style="margin-top:6px"><span class="sp mu">Final amount to pay</span><b style="font-size:20px">${inr(amt)}</b></div>`
+  +(payOpen()?(!S.pay.upi_id?'<div class="mu" style="margin-top:8px">Online payment is not set up yet. Please pay the store directly.</div>'
+    :`${btn('gpay','Pay '+inr(amt)+' with Google Pay')}${btn('phonepe','Pay '+inr(amt)+' with PhonePe')}${btn('upi','Pay '+inr(amt)+' with another UPI app')}
+    ${UPI.isMobile()?'':'<div style="display:flex;justify-content:center;padding:10px" id="qr"></div><div class="mu" style="text-align:center">On a computer? Scan this QR code with any UPI app on your phone.</div>'}
+    <div class="mu" style="margin-top:8px">If the app does not open, try another option. Not every phone opens every app from a web page.</div>
+    <div style="margin-top:10px"><b>Already paid?</b><div class="mu">Enter the UPI transaction ID shown in your payment app.</div><input id="ref" placeholder="UPI transaction ID (12 digits)" autocomplete="off"><button class="btn p" style="margin-top:10px" ${S.busy?'disabled':''} onclick="campRef()">I have paid</button></div>`)
+   :st==='pending_verification'?`<div class="note" style="margin-top:8px"><b>Pending verification.</b> We have your transaction ID <b>${esc(o.payment_reference||'')}</b>. Your order is marked Paid only after the store confirms the money was received.</div>`
+   :st==='paid'?'<div class="note" style="margin-top:8px"><b>Payment confirmed by the store.</b></div>':'')
+  +(S.perr?'<div class="err">'+esc(S.perr)+'</div>':'')+'</div>'}
+async function campPay(app){
+  if(S.busy)return;S.busy=true;S.perr='';draw();
+  try{const r=await rpc('begin_campaign_payment',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_method:app});if(r.error)S.perr=r.error;else{S.order=r.order;S.busy=false;draw();if(UPI.isMobile())UPI.open(app,payCfg());return}}
+  catch(e){S.perr='Network problem. Try again.'}
+  S.busy=false;draw()}
+async function campRef(){
+  const ref=($('ref')||{}).value||'';S.perr='';
+  if(!ref.trim()){S.perr='Enter the UPI transaction ID from your payment app';return draw()}
+  S.busy=true;draw();
+  try{const r=await rpc('submit_campaign_payment_ref',{p_code:code,p_mobile:S.mobile,p_pin:S.pin,p_ref:ref});if(r.error)S.perr=r.error;else S.order=r.order}catch(e){S.perr='Network problem. Try again.'}
+  S.busy=false;draw()}
 function head(){const c=S.camp,o=isOpen();return `<header><b>\ud83e\uddfa Fresh Basket</b><div>${esc(c.title)} \u00b7 ${esc(c.location)}</div><div>${c.status==='upcoming'?'Opens '+fmt(c.opens_at):o?'Closes '+fmt(c.deadline)+' \u00b7 '+left():'Closed'}${S.stage==='shop'||S.stage==='review'?' \u00b7 Cart '+inr(total()):''}</div></header>`}
 const img=p=>p.image_url?`<img src="${esc(p.image_url)}" alt="" loading="lazy">`:esc(p.emoji||'\ud83e\udd66');
 const chip=s=>`<span class="chip ${s==='confirmed'?'c':s==='cancelled'?'x':'w'}">${s==='confirmed'?'Confirmed':s==='cancelled'?'Cancelled':'Waiting'}</span>`;
@@ -152,8 +184,11 @@ function draw(){
       ${o.items.map(i=>`<div class="row" style="padding:6px 0"><div class="sp"><b>${esc(i.name)}</b><div class="mu">${+i.qty} ${esc(i.unit)} \u00d7 ${inr(i.price)} = ${inr(i.amount)}</div></div>${st==='submitted'&&cl?chip(i.status):''}</div>`).join('')}
       ${cl&&st==='submitted'&&o.items.some(i=>i.status==='cancelled')?'<div class="mu">Cancelled items did not reach the group minimum order quantity (MOQ).</div>':''}
       <div class="row" style="border-top:1px solid var(--bd);padding-top:8px;margin-top:6px"><b class="sp">${cl&&st==='submitted'?'Final bill':'Estimated total'}</b><b style="font-size:20px">${inr(cl&&st==='submitted'?o.final_total:o.estimated_total)}</b></div></div>`}
+    h+=payPanel();
     h+=open&&st!=='submitted'?`<button class="btn p" onclick="toShop()">${st==='none'||st==='cancelled'?'Start ordering':'Choose items / change order'}</button>`:'';
-    a.innerHTML=h+'</div>';return}
+    a.innerHTML=h+'</div>';
+    if(payOpen()&&!UPI.isMobile()&&S.pay.upi_id){const q=$('qr');if(q&&!q.dataset.d){q.dataset.d=1;UPI.qr(q,payCfg())}}
+    return}
   if(S.stage==='shop'){
     const cs=cats(),cur=cs.includes(S.cat)||S.cat==='All'?S.cat:'All',ps=c.products.filter(p=>cur==='All'||(p.category||'Other')===cur);
     h+=(!open?'<div class="card err">Ordering is closed.</div>':'')
