@@ -2,5 +2,5 @@
    Never put the secret key here. */
 window.FB = {
   url: 'https://nnbfsrptiqfqaifmvyfh.supabase.co',
-  key: 'sb_publishable_GmfAU0c1bOUEkznAIHVifg_31kbV6I5'
+  key: 'PASTE_PUBLISHABLE_KEY_HERE'
 };
