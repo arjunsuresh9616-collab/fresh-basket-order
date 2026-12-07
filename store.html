@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fresh Basket - Fresh fruits and vegetables</title>
+<title>Fresh Basket Online Store</title>
 <style>
 :root{--g:#0c831f;--g2:#0a6e1a;--gl:#e8f6ea;--bg:#f4f6f4;--card:#fff;--tx:#1f2a22;--mu:#667269;--bd:#e3e9e4;--rd:#d33a2c;--am:#b7791f;--y:#f8cb46}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1712;--card:#16231b;--tx:#e8f2ea;--mu:#97ab9d;--bd:#28392d;--gl:#173a20}}
@@ -67,8 +67,8 @@ const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.par
 const S={pay:{upi_id:null,merchant_name:'Koodai',delivery_fee:0,free_delivery_above:0},method:LS.get('fbmethod','gpay'),locs:[],cats:[],prods:[],loc:LS.get('fbloc',''),cat:'All',q:'',view:'shop',cart:LS.get('fbcart',{}),f:Object.assign({name:'',mobile:'',pin:'',address:'',note:''},LS.get('fbform',{})),key:null,busy:false,err:'',order:null,orders:null};
 const urlLoc=new URLSearchParams(location.search).get('l');if(urlLoc)S.loc=urlLoc;
 
-async function rpc(fn,args){
-  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args)});
+async function rpc(fn,args,ka){
+  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args),keepalive:!!ka});
   const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(e){}
   if(!r.ok)throw new Error((j&&j.message)||'Could not reach the server');
   return j}
@@ -80,6 +80,17 @@ async function load(){
   catch(e){S.err=e.message}
   draw()}
 
+/* the cart is saved on the server a few seconds after it changes, so the store can follow up on unfinished carts */
+const CT=(()=>{let t=LS.get('fbcarttok',null);if(!t){t=uid();LS.set('fbcarttok',t)}return t})();
+let cartT=null,cartLast='';
+function saveCartSoon(){clearTimeout(cartT);cartT=setTimeout(()=>saveCartNow(false),3000)}
+async function saveCartNow(ka){
+  if(!S.loc||!SB_KEY||SB_KEY.startsWith('PASTE'))return;
+  const items=lines().map(x=>({product_id:x.p.id,qty:x.q})),f=S.f,mob=/^[0-9]{10}$/.test(f.mobile)?f.mobile:null;
+  if(!items.length&&cartLast==='')return;
+  const key=JSON.stringify([items,mob,f.name,f.address,S.loc]);if(key===cartLast)return;
+  try{await rpc('save_store_cart',{p_token:CT,p_location:S.loc,p_items:items,p_mobile:mob,p_name:f.name||null,p_address:f.address||null},ka);cartLast=items.length?key:''}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(cartT);saveCartNow(true)}});
 const prod=id=>S.prods.find(p=>p.id===id);
 const locName=()=>{const l=S.locs.find(x=>x.id===S.loc);return l?l.name:'Choose location'};
 const qty=id=>S.cart[id]||0;
@@ -89,11 +100,11 @@ const count=()=>lines().length;
 const kg=q=>(q%1===0?q.toFixed(0):q.toFixed(1))+' kg';
 const img=p=>`${esc(p.emoji||'\ud83e\udd66')}${p.image_url?`<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`:''}`;
 
-function chg(id,d){const v=Math.max(0,Math.min(50,Math.round((qty(id)+d)*2)/2));if(v>0)S.cart[id]=v;else delete S.cart[id];LS.set('fbcart',S.cart);S.key=null;draw()}
+function chg(id,d){const v=Math.max(0,Math.min(50,Math.round((qty(id)+d)*2)/2));if(v>0)S.cart[id]=v;else delete S.cart[id];LS.set('fbcart',S.cart);S.key=null;draw();saveCartSoon()}
 function go(v){S.view=v;S.err='';if(v==='cart'||v==='checkout')S.key=S.key||uid();S.note='';window.scrollTo(0,0);if(v==='orders'){S.orders=null;draw();loadOrders();return}draw()}
 function openLoc(){$('locs').innerHTML=S.locs.map(l=>`<button class="${l.id===S.loc?'on':''}" data-id="${esc(l.id)}" onclick="pickLoc(this.dataset.id)">&#128205; ${esc(l.name)}</button>`).join('')||'<div class="mu">No locations yet.</div>';$('modal').style.display='flex'}
 function closeLoc(){$('modal').style.display='none'}
-function pickLoc(id){if(id!==S.loc&&count()&&!confirm('Changing the location clears your cart. Continue?'))return;if(id!==S.loc){S.cart={};LS.set('fbcart',S.cart)}S.loc=id;S.cat='All';closeLoc();load()}
+function pickLoc(id){if(id!==S.loc&&count()&&!confirm('Changing the location clears your cart. Continue?'))return;if(id!==S.loc){S.cart={};LS.set('fbcart',S.cart);saveCartNow(false)}S.loc=id;S.cat='All';closeLoc();load()}
 function setCat(c){S.cat=c;draw();window.scrollTo({top:0,behavior:'smooth'})}
 
 function stepper(p){const q=qty(p.id);return q>0?`<div class="step"><button aria-label="Remove ${esc(p.name)}" onclick="chg('${p.id}',-.5)">\u2212</button><b>${kg(q)}</b><button aria-label="Add ${esc(p.name)}" onclick="chg('${p.id}',.5)">+</button></div>`:(p.available?`<button class="add" onclick="chg('${p.id}',.5)">ADD</button>`:'<span class="tag">Out of stock</span>')}
@@ -137,11 +148,11 @@ function checkout(){
   <div class="card"><b>Order summary</b>${L.map(x=>`<div class="row" style="padding:6px 0"><span class="sp">${esc(x.p.name)}<div class="mu">${kg(x.q)} \u00d7 ${inr(x.p.price)}</div></span><b>${inr(x.q*x.p.price)}</b></div>`).join('')}</div>
   <div class="card bill"><b>Bill details</b>${billRows(itemsTotal(),delivery(),0,payable())}</div>
   <div class="card"><b>Delivery details</b>
-    <input class="f" placeholder="Your name" value="${esc(S.f.name)}" oninput="S.f.name=this.value">
-    <input class="f" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.f.mobile)}" oninput="S.f.mobile=this.value.trim()">
-    <textarea class="f" rows="3" placeholder="Full delivery address" oninput="S.f.address=this.value">${esc(S.f.address)}</textarea>
+    <input class="f" placeholder="Your name" value="${esc(S.f.name)}" oninput="S.f.name=this.value;saveCartSoon()">
+    <input class="f" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.f.mobile)}" oninput="S.f.mobile=this.value.trim();saveCartSoon()">
+    <textarea class="f" rows="3" placeholder="Full delivery address" oninput="S.f.address=this.value;saveCartSoon()">${esc(S.f.address)}</textarea>
     <input class="f" placeholder="Note for the store (optional)" value="${esc(S.f.note)}" oninput="S.f.note=this.value">
-    <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div></div>
+    <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div><div class="mu" style="margin-top:6px">Your cart is saved so you can finish later. The store may contact you about an unfinished cart.</div></div>
   <div class="card"><b>Payment method</b>
     ${pm('gpay','Google Pay','Pay with the GPay app')}${pm('phonepe','PhonePe','Pay with the PhonePe app')}${pm('upi','Other UPI apps','Paytm, BHIM or any UPI app')}${pm('cod','Pay on delivery','Pay cash or UPI when the order arrives')}
     ${upiOk()?'':'<div class="note w">Online UPI payment is not set up yet. You can choose Pay on delivery.</div>'}
@@ -162,7 +173,7 @@ async function place(){
   try{
     const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:lines().map(x=>({product_id:x.p.id,qty:x.q})),p_key:S.key,p_method:S.method});
     if(r.error)S.err=r.error;
-    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:''});window.scrollTo(0,0);
+    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:''});window.scrollTo(0,0);
       if(S.method==='cod'){S.view='done'}else{S.view='pay';S.busy=false;draw();await startPay(S.method)}}
   }catch(e){S.err='Network problem. Press the button again. It will not create a second order.'}
   S.busy=false;draw()}
