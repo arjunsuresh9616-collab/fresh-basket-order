@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fresh Basket Online Store</title>
+<title>Koodai - Fresh fruits and vegetables</title>
 <style>
 :root{--g:#0c831f;--g2:#0a6e1a;--gl:#e8f6ea;--bg:#f4f6f4;--card:#fff;--tx:#1f2a22;--mu:#667269;--bd:#e3e9e4;--rd:#d33a2c;--am:#b7791f;--y:#f8cb46}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1712;--card:#16231b;--tx:#e8f2ea;--mu:#97ab9d;--bd:#28392d;--gl:#173a20}}
@@ -49,6 +49,8 @@ input.f,textarea.f{width:100%;font:inherit;padding:12px;border:1px solid var(--b
 .pm.on{border-color:var(--g);background:var(--gl)}.pm input{width:20px;height:20px;margin:0}.pm b{flex:1}
 .qr{display:flex;justify-content:center;padding:10px}
 .note{background:var(--gl);border-radius:12px;padding:12px;margin:10px 0;font-size:14px}.note.w{background:#fdf0d5}
+.tag.low{background:#fdf0d5;color:var(--am)}.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:92px;background:#222;color:#fff;border-radius:12px;padding:10px 16px;font-size:14px;z-index:20;max-width:90%}
+.big{font-size:44px;text-align:center}.zb{display:block;width:100%;text-align:left;padding:12px;margin-top:8px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
 @media(max-width:700px){.layout{display:block;padding:10px}.cats{width:auto;position:static;max-height:none;display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:4px}.cats button{width:auto;white-space:nowrap;margin:0;padding:10px 14px;border-radius:20px}.grid{grid-template-columns:repeat(2,1fr)}}
 </style></head><body>
 <div id="app"></div>
@@ -66,7 +68,9 @@ const fmt=d=>new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hou
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const S={pay:{upi_id:null,merchant_name:'Koodai',delivery_fee:0,free_delivery_above:0},method:LS.get('fbmethod','gpay'),locs:[],cats:[],prods:[],loc:LS.get('fbloc',''),cat:'All',q:'',view:'shop',cart:LS.get('fbcart',{}),f:Object.assign({name:'',mobile:'',pin:'',address:'',note:''},LS.get('fbform',{})),key:null,busy:false,err:'',order:null,orders:null};
-const urlLoc=new URLSearchParams(location.search).get('l');if(urlLoc)S.loc=urlLoc;
+S.geo=LS.get('fbgeo',null);S.zone=LS.get('fbzone',null);S.toast='';S.nz=null;S.zones=null;S.gpsBusy=false;
+if(S.geo&&S.geo.branch)S.loc=S.geo.branch;
+const QS=new URLSearchParams(location.search);
 
 async function rpc(fn,args,ka){
   const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args),keepalive:!!ka});
@@ -74,12 +78,91 @@ async function rpc(fn,args,ka){
   if(!r.ok)throw new Error((j&&j.message)||'Could not reach the server');
   return j}
 
+async function loadShop(){
+  const r=await rpc('public_storefront',{p_location:S.loc||null});
+  S.locs=r.locations;S.loc=r.location_id;S.prods=r.products;S.cats=r.categories;S.err='';
+  if(!S.zone)S.zone={delivery_fee:r.delivery_fee,min_order:r.min_order};
+}
 async function load(){
   if(!SB_KEY||SB_KEY.startsWith('PASTE')){$('app').innerHTML='<div class="page"><div class="card err">This page is not set up yet: config.js with the publishable key is missing.</div></div>';return}
   try{S.pay=Object.assign(S.pay,await rpc('public_payment_config',{}))}catch(e){}
-  try{const r=await rpc('public_storefront',{p_location:S.loc||null});S.locs=r.locations;S.loc=r.location_id;S.prods=r.products;S.cats=r.categories;LS.set('fbloc',S.loc);S.err=''}
-  catch(e){S.err=e.message}
+  const dl=QS.get('o'),dt=QS.get('t');
+  if(dl&&dt){TK[dl]=dt;LS.set('fbtokens',TK);S.view='orders';draw();await refreshOrders(true);const m=(S.orders||[]).find(x=>x.order_no===dl);if(m){S.order=Object.assign({},m,{access_token:dt});S.view='pay'}else S.view='orders';history.replaceState(null,'',location.pathname);draw()}
+  if(!S.geo){if(S.view==='shop'){S.view='locate';draw();autoGPS()}return}
+  await refreshLocation(true);
+}
+/* find the branch for the saved location again (zones may have changed since the last visit) */
+async function refreshLocation(first){
+  const g=S.geo;let r;
+  try{r=g.lat!=null?await rpc('locate_branch',{p_lat:g.lat,p_lng:g.lng}):await rpc('locate_by_pincode',{p_pin:g.pin})}
+  catch(e){S.err=e.message;S.view='shop';return draw()}
+  if(!r.ok){S.nz=g;if(S.view==='shop'||S.view==='locate')S.view='nodeliver';return draw()}
+  await setBranch(r,g,first)}
+async function setBranch(r,g,quiet){
+  const changed=S.loc&&S.loc!==r.branch_id;
+  S.geo=Object.assign({},g,{lat:g.lat!=null?g.lat:r.lat,lng:g.lng!=null?g.lng:r.lng,label:g.label||r.zone_name,zone:r.zone_name,branch:r.branch_id,branch_name:r.branch_name});
+  S.zone={delivery_fee:r.delivery_fee,min_order:r.min_order,name:r.zone_name,branch_name:r.branch_name};
+  LS.set('fbgeo',S.geo);LS.set('fbzone',S.zone);S.loc=r.branch_id;S.nz=null;
+  try{await loadShop()}catch(e){S.err=e.message}
+  const m=fixCart();if(changed&&m.length&&!quiet)toast(m.join(' '));
+  if(S.view==='locate'||S.view==='nodeliver')S.view='shop';
   draw()}
+/* make the cart match this branch's stock */
+function fixCart(){
+  const msgs=[];
+  Object.keys(S.cart).forEach(id=>{const p=prod(id),q=S.cart[id];
+    if(!p||!p.available){delete S.cart[id];msgs.push((p?p.name:'An item')+' is not available at this branch.')}
+    else{const mx=maxQty(p);if(q>mx){if(mx>0){S.cart[id]=mx;msgs.push('Only '+kgs(mx)+' of '+p.name+' available.')}else delete S.cart[id]}}});
+  LS.set('fbcart',S.cart);S.key=null;return msgs}
+const kgs=q=>(Math.round(q*100)/100)+' kg';
+const maxQty=p=>{const st=+p.stock_kg||0;return Math.min(50,st>=.5?Math.floor(st*2)/2:Math.round(st*100)/100)};
+let toastT=null;function toast(t){S.toast=t;draw();clearTimeout(toastT);toastT=setTimeout(()=>{S.toast='';draw()},3500)}
+
+/* ---- location screens ---- */
+function autoGPS(){if(navigator.geolocation)useGPS(true);else S.err='',draw()}
+function useGPS(auto){
+  if(!navigator.geolocation){S.gerr='Your browser cannot share location. Enter your pincode or pick your area below.';return draw()}
+  S.gpsBusy=true;S.gerr='';draw();
+  navigator.geolocation.getCurrentPosition(async p=>{
+    S.gpsBusy=false;const g={lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),label:'Current location'};
+    try{const r=await rpc('locate_branch',{p_lat:g.lat,p_lng:g.lng});if(!r.ok){S.nz=g;S.view='nodeliver';return draw()}await setBranch(r,g,false)}catch(e){S.gerr=e.message;draw()}
+  },e=>{S.gpsBusy=false;S.gerr=e&&e.code===1?'Location permission was denied. No problem: enter your pincode or pick your area below.':'We could not find your location. Enter your pincode or pick your area below.';draw()},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
+async function usePin(){
+  const v=(($('pin')||{}).value||'').trim();
+  if(!/^[0-9]{6}$/.test(v)){S.gerr='Enter a 6 digit pincode';return draw()}
+  S.gpsBusy=true;S.gerr='';draw();
+  try{const r=await rpc('locate_by_pincode',{p_pin:v});S.gpsBusy=false;const g={pin:v,label:'Pincode '+v};if(!r.ok){S.nz=g;S.view='nodeliver';return draw()}await setBranch(r,g,false)}
+  catch(e){S.gpsBusy=false;S.gerr=e.message;draw()}}
+async function loadZones(){if(S.zones||S.zl)return;S.zl=1;try{S.zones=await rpc('public_zones',{})}catch(e){S.zones=[]}draw()}
+async function useArea(i){const z=S.zones[i];S.gpsBusy=true;draw();
+  try{const r=await rpc('locate_branch',{p_lat:z.lat,p_lng:z.lng});S.gpsBusy=false;if(r.ok)await setBranch(r,{lat:z.lat,lng:z.lng,label:z.name},false);else{S.nz={lat:z.lat,lng:z.lng,label:z.name};S.view='nodeliver';draw()}}
+  catch(e){S.gpsBusy=false;S.gerr=e.message;draw()}}
+function locate(){
+  if(!S.zones)loadZones();
+  return `<div class="page"><div class="ph">${S.geo?'<button onclick="go(\'shop\')" aria-label="Back">&#8592;</button>':''}<b>Where should we deliver?</b></div>
+  <div class="card"><div class="big">&#128205;</div><div class="mu" style="text-align:center;margin-bottom:10px">We show fresh stock from the branch nearest to you.</div>
+  <button class="btn p" ${S.gpsBusy?'disabled':''} onclick="useGPS()">${S.gpsBusy?'Finding…':'Use my current location'}</button>
+  ${S.gerr?'<div class="err">'+esc(S.gerr)+'</div>':''}</div>
+  <div class="card"><b>Or enter your pincode</b><input class="f" id="pin" inputmode="numeric" maxlength="6" placeholder="6 digit pincode"><button class="btn" style="margin-top:8px" ${S.gpsBusy?'disabled':''} onclick="usePin()">Check my pincode</button></div>
+  <div class="card"><b>Or pick your area</b>${S.zones===null?'<div class="mu">Loading…</div>':(S.zones.length?S.zones.map((z,i)=>`<button class="zb" ${S.gpsBusy?'disabled':''} onclick="useArea(${i})">${esc(z.name)} <span class="mu">&middot; ${esc(z.branch_name)}</span></button>`).join(''):'<div class="mu">No areas yet.</div>')}</div></div>`}
+function nodeliver(){const g=S.nz||{};const lab=g.label||(g.pin?'Pincode '+g.pin:'');
+  return `<div class="page"><div class="ph"><button onclick="go('locate')" aria-label="Back">&#8592;</button><b>Not available yet</b></div>
+  <div class="card" style="text-align:center"><div class="big">&#128222;</div><b style="font-size:20px">We don't deliver here yet</b><div class="mu" style="margin-top:6px">Tell us where you are and we will let you know when Koodai reaches your area.</div></div>
+  <div class="card"><b>Notify me</b>
+   <input class="f" id="nn" placeholder="Your name" value="${esc(S.f.name)}"><input class="f" id="nm" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.f.mobile)}">
+   <input class="f" id="nl" placeholder="Your location / area" value="${esc(lab)}">
+   ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}${S.note?'<div class="ok" style="margin-top:10px">'+esc(S.note)+'</div>':''}
+   <button class="btn p" style="margin-top:10px" ${S.busy?'disabled':''} onclick="sendDemand()">Notify me</button></div>
+  <button class="btn" onclick="go('locate')">Try another location</button></div>`}
+async function sendDemand(){
+  const g=S.nz||{},n=$('nn').value.trim(),m=$('nm').value.trim(),l=$('nl').value.trim();S.err='';S.note='';
+  if(n.length<2)S.err='Enter your name';else if(!/^[0-9]{10}$/.test(m))S.err='Enter a valid 10 digit mobile number';else if(l.length<2)S.err='Enter your location or area';
+  if(S.err)return draw();
+  S.f.name=n;S.f.mobile=m;LS.set('fbform',{name:n,mobile:m,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});
+  S.busy=true;draw();
+  try{const r=await rpc('add_demand_request',{p_name:n,p_mobile:m,p_lat:g.lat!=null?g.lat:null,p_lng:g.lng!=null?g.lng:null,p_pincode:g.pin||null,p_area:l});if(r.error)S.err=r.error;else S.note='Thank you! We have noted your request and will tell you when we start delivering in your area.'}
+  catch(e){S.err='Network problem. Please try again.'}
+  S.busy=false;draw()}
 
 /* the cart is saved on the server a few seconds after it changes, so the store can follow up on unfinished carts */
 const CT=(()=>{let t=LS.get('fbcarttok',null);if(!t){t=uid();LS.set('fbcarttok',t)}return t})();
@@ -98,28 +181,29 @@ const qty=id=>S.cart[id]||0;
 const lines=()=>Object.keys(S.cart).map(id=>({p:prod(id),q:S.cart[id]})).filter(x=>x.p&&x.q>0);
 const total=()=>lines().reduce((s,x)=>s+x.q*x.p.price,0);
 const count=()=>lines().length;
-const kg=q=>(q%1===0?q.toFixed(0):q.toFixed(1))+' kg';
+const kg=q=>(q%1===0?q.toFixed(0):(Math.round(q*100)/100).toString())+' kg';
 const img=p=>`${esc(p.emoji||'\ud83e\udd66')}${p.image_url?`<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`:''}`;
 
-function chg(id,d){const v=Math.max(0,Math.min(50,Math.round((qty(id)+d)*2)/2));if(v>0)S.cart[id]=v;else delete S.cart[id];LS.set('fbcart',S.cart);S.key=null;draw();saveCartSoon()}
-function go(v){S.view=v;S.err='';if(v==='cart'||v==='checkout')S.key=S.key||uid();S.note='';window.scrollTo(0,0);if(v==='orders'){S.orders=null;draw();loadOrders();return}draw()}
-function openLoc(){$('locs').innerHTML=S.locs.map(l=>`<button class="${l.id===S.loc?'on':''}" data-id="${esc(l.id)}" onclick="pickLoc(this.dataset.id)">&#128205; ${esc(l.name)}</button>`).join('')||'<div class="mu">No locations yet.</div>';$('modal').style.display='flex'}
-function closeLoc(){$('modal').style.display='none'}
-function pickLoc(id){if(id!==S.loc&&count()&&!confirm('Changing the location clears your cart. Continue?'))return;if(id!==S.loc){S.cart={};LS.set('fbcart',S.cart);saveCartNow(false)}S.loc=id;S.cat='All';closeLoc();load()}
+function chg(id,d){const p=prod(id);if(!p)return;const mx=maxQty(p);let v=Math.max(0,Math.round((qty(id)+d)*2)/2);
+  if(d>0&&v>mx){v=mx;toast('Only '+kgs(mx)+' of '+p.name+' available')}
+  if(v>0)S.cart[id]=v;else delete S.cart[id];LS.set('fbcart',S.cart);S.key=null;draw();saveCartSoon()}
+function go(v){S.view=v;S.err='';S.gerr='';S.note='';if(v==='cart'||v==='checkout')S.key=S.key||uid();S.note='';window.scrollTo(0,0);if(v==='orders'){S.orders=null;draw();loadOrders();return}draw()}
+function openLoc(){go('locate')}
+function closeLoc(){}
 function setCat(c){S.cat=c;draw();window.scrollTo({top:0,behavior:'smooth'})}
 
-function stepper(p){const q=qty(p.id);return q>0?`<div class="step"><button aria-label="Remove ${esc(p.name)}" onclick="chg('${p.id}',-.5)">\u2212</button><b>${kg(q)}</b><button aria-label="Add ${esc(p.name)}" onclick="chg('${p.id}',.5)">+</button></div>`:(p.available?`<button class="add" onclick="chg('${p.id}',.5)">ADD</button>`:'<span class="tag">Out of stock</span>')}
+function stepper(p){const q=qty(p.id);return q>0?`<div class="step"><button aria-label="Remove ${esc(p.name)}" onclick="chg('${p.id}',-.5)">−</button><b>${kg(q)}</b><button aria-label="Add ${esc(p.name)}" onclick="chg('${p.id}',.5)">+</button></div>`:(p.available?`<button class="add" onclick="chg('${p.id}',.5)">ADD</button>`:'<span class="tag">Out of stock</span>')}
 
 function shop(){
   const q=S.q.trim().toLowerCase(),list=S.prods.filter(p=>(S.cat==='All'||p.category===S.cat)&&(!q||p.name.toLowerCase().includes(q)));
   const all=['All'].concat(S.cats);
-  return `<header><div class="top"><span class="logo">&#129530; Fresh Basket</span><button class="loc" onclick="openLoc()" aria-haspopup="dialog"><small>Delivering from</small><b>&#128205; ${esc(locName())} &#9662;</b></button>
+  return `<header><div class="top"><span class="logo">&#129530; Koodai</span><button class="loc" onclick="go('locate')"><small>Delivering to ${esc((S.geo&&S.geo.label)||'')} &middot; from ${esc(locName())}</small><b>&#128205; Change location &#9662;</b></button>
   <div class="search"><input id="q" type="search" placeholder="Search fruits, vegetables..." value="${esc(S.q)}" oninput="S.q=this.value;grid()" aria-label="Search products"></div>
   <button class="hb" onclick="go('orders')">My orders</button><button class="hb g" onclick="go('cart')">&#128722; Cart${count()?' ('+count()+')':''}</button></div></header>
   <div class="layout"><nav class="cats" aria-label="Categories">${all.map(c=>`<button class="${S.cat===c?'on':''}" data-c="${esc(c)}" onclick="setCat(this.dataset.c)">${esc(c)}</button>`).join('')}</nav>
   <main><h2>${esc(S.cat==='All'?'All products':S.cat)} (${list.length})</h2><div class="grid" id="grid">${cards(list)}</div></main></div>
   ${count()?`<div class="cbar"><button onclick="go('cart')"><span>${count()} item${count()>1?'s':''} &middot; ${inr(total())}</span><span>View cart &#8250;</span></button></div>`:''}`}
-function cards(list){return list.map(p=>`<article class="p ${p.available?'':'out'}"><div class="img">${img(p)}</div><div class="t">${esc(p.name)}</div><div class="mu">${esc(p.category||'')}</div><div class="pr">${inr(p.price)} <span class="mu">/ ${esc(p.unit)}</span></div>${stepper(p)}</article>`).join('')||'<div class="mu">No products found.</div>'}
+function cards(list){return list.map(p=>`<article class="p ${p.available?'':'out'}"><div class="img">${img(p)}</div><div class="t">${esc(p.name)}</div><div class="mu">${esc(p.category||'')}</div><div class="pr">${inr(p.price)} <span class="mu">/ ${esc(p.unit)}</span></div>${p.available&&p.low?`<span class="tag low">Only ${esc(kgs(+p.stock_kg))} left</span>`:''}${stepper(p)}</article>`).join('')||'<div class="mu">No products found.</div>'}
 function grid(){const q=S.q.trim().toLowerCase(),g=$('grid');if(g)g.innerHTML=cards(S.prods.filter(p=>(S.cat==='All'||p.category===S.cat)&&(!q||p.name.toLowerCase().includes(q))))}
 
 const TK=LS.get('fbtokens',{});const tok=o=>o.access_token||TK[o.order_no];
@@ -127,65 +211,77 @@ const PL={pending_payment:'Pending payment',payment_initiated:'Payment initiated
 const ML={gpay:'Google Pay',phonepe:'PhonePe',upi:'Other UPI app',cod:'Pay on delivery'};
 const payChip=s=>`<span class="st ${s==='paid'?'g':(s==='failed'||s==='cancelled')?'r':''}">${esc(PL[s]||s)}</span>`;
 const itemsTotal=()=>total();
-const delivery=()=>{const f=+S.pay.delivery_fee||0,fa=+S.pay.free_delivery_above||0;return fa>0&&itemsTotal()>=fa?0:f};
+const delivery=()=>{const zf=S.zone&&S.zone.delivery_fee!=null?+S.zone.delivery_fee:(+S.pay.delivery_fee||0),fa=+S.pay.free_delivery_above||0;return fa>0&&itemsTotal()>=fa?0:zf};
+const minOrder=()=>+((S.zone&&S.zone.min_order)||0);
 const payable=()=>Math.max(0,itemsTotal()+delivery());
 const upiOk=()=>!!S.pay.upi_id;
+const SL={placed:'Order placed',confirmed:'Accepted by store',accepted_by_store:'Accepted by store',packed:'Packed',driver_assigned:'Driver assigned',picked_up:'On the way',delivered:'Delivered',cancelled:'Cancelled'};
+const readyPay=o=>['packed','driver_assigned','picked_up','delivered','confirmed'].includes(o.status);
 const cfg=()=>({pa:S.pay.upi_id,pn:S.pay.merchant_name||'Koodai',am:S.order.total,tn:'Order '+S.order.order_no,tr:S.order.order_no});
 const billRows=(sub,fee,disc,final)=>`<div><span>Subtotal</span><span>${inr(sub)}</span></div><div><span>Delivery charges</span><span style="${fee?'':'color:var(--g)'}">${fee?inr(fee):'FREE'}</span></div><div><span>Discounts and offers</span><span class="mu">${disc>0?'\u2212'+inr(disc):'No offers applied'}</span></div><div class="tot"><span>Final payable amount</span><span>${inr(final)}</span></div>`;
 
 function cart(){
-  const L=lines(),bad=L.filter(x=>!x.p.available);
+  const L=lines(),bad=L.filter(x=>!x.p.available),mo=minOrder();
   return `<div class="page"><div class="ph"><button onclick="go('shop')" aria-label="Back">&#8592;</button><b>My Cart</b></div>
   ${L.length?`<div class="card">${L.map(x=>`<div class="ci"><div class="im">${img(x.p)}</div><div class="sp"><b>${esc(x.p.name)}</b><div class="mu">${inr(x.p.price)} / kg${x.p.available?'':' &middot; <span style="color:var(--rd)">Out of stock</span>'}</div></div>${stepper(x.p)}<b style="min-width:64px;text-align:right">${inr(x.q*x.p.price)}</b></div>`).join('')}</div>
   <div class="card bill"><b>Bill details</b>${billRows(itemsTotal(),delivery(),0,payable())}</div>
-  ${bad.length?'<div class="err">Remove the out of stock items to continue.</div>':''}<div style="height:70px"></div></div>
-  <div class="cbar"><button ${bad.length?'disabled':''} onclick="go('checkout')"><span>${inr(payable())}</span><span>Proceed to checkout &#8250;</span></button></div>`
+  ${bad.length?'<div class="err">Remove the out of stock items to continue.</div>':''}${S.err?'<div class="err">'+esc(S.err)+'</div>':''}${mo>0&&itemsTotal()<mo?'<div class="note w">Minimum order for your area is '+inr(mo)+'. Add '+inr(mo-itemsTotal())+' more.</div>':''}<div style="height:70px"></div></div>
+  <div class="cbar"><button ${bad.length||(mo>0&&itemsTotal()<mo)?'disabled':''} onclick="go('checkout')"><span>${inr(payable())}</span><span>Proceed to checkout &#8250;</span></button></div>`
   :`<div class="card" style="text-align:center;padding:30px"><div style="font-size:48px">&#128722;</div><b>Your cart is empty</b><div class="mu" style="margin:6px 0 14px">Add fresh fruits and vegetables to get started.</div><button class="btn p" onclick="go('shop')">Browse products</button></div>`}</div>`}
 
 function checkout(){
   const L=lines();if(!L.length)return cart();
-  const pm=(k,t,sub)=>`<label class="pm ${S.method===k?'on':''}"><input type="radio" name="pm" ${S.method===k?'checked':''} ${k!=='cod'&&!upiOk()?'disabled':''} onchange="setMethod('${k}')"><b>${t}<div class="mu" style="font-weight:400">${sub}</div></b></label>`;
   return `<div class="page"><div class="ph"><button onclick="go('cart')" aria-label="Back">&#8592;</button><b>Checkout</b></div>
-  <div class="card"><b>Order summary</b>${L.map(x=>`<div class="row" style="padding:6px 0"><span class="sp">${esc(x.p.name)}<div class="mu">${kg(x.q)} \u00d7 ${inr(x.p.price)}</div></span><b>${inr(x.q*x.p.price)}</b></div>`).join('')}</div>
-  <div class="card bill"><b>Bill details</b>${billRows(itemsTotal(),delivery(),0,payable())}</div>
+  <div class="card"><b>Order summary</b>${L.map(x=>`<div class="row" style="padding:6px 0"><span class="sp">${esc(x.p.name)}<div class="mu">${kg(x.q)} × ${inr(x.p.price)}</div></span><b>${inr(x.q*x.p.price)}</b></div>`).join('')}</div>
+  <div class="card bill"><b>Estimated bill</b>${billRows(itemsTotal(),delivery(),0,payable())}<div class="mu" style="margin-top:6px">The store weighs your items. The final bill is based on the actual weight.</div></div>
   <div class="card"><b>Delivery details</b>
     <input class="f" placeholder="Your name" value="${esc(S.f.name)}" oninput="S.f.name=this.value;saveCartSoon()">
     <input class="f" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.f.mobile)}" oninput="S.f.mobile=this.value.trim();saveCartSoon()">
-    <button class="btn" style="margin-top:8px" onclick="pickPlace()">&#128205; ${S.f.lat?'Change delivery location':'Use my current location or search address'}</button>
-    ${S.f.lat?`<div class="mu" style="margin-top:6px">Exact location saved. <a href="${GEO.link(S.f.lat,S.f.lng)}" target="_blank" rel="noopener">Open in Maps</a></div>`:''}
     <textarea class="f" rows="3" placeholder="Full delivery address (house or flat number, landmark)" oninput="S.f.address=this.value;saveCartSoon()">${esc(S.f.address)}</textarea>
-    <input class="f" placeholder="Note for the store (optional)" value="${esc(S.f.note)}" oninput="S.f.note=this.value">
-    <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div><div class="mu" style="margin-top:6px">Your cart is saved so you can finish later. The store may contact you about an unfinished cart.</div></div>
-  <div class="card"><b>Payment method</b>
-    ${pm('gpay','Google Pay','Pay with the GPay app')}${pm('phonepe','PhonePe','Pay with the PhonePe app')}${pm('upi','Other UPI apps','Paytm, BHIM or any UPI app')}${pm('cod','Pay on delivery','Pay cash or UPI when the order arrives')}
-    ${upiOk()?'':'<div class="note w">Online UPI payment is not set up yet. You can choose Pay on delivery.</div>'}
-    ${S.method!=='cod'&&upiOk()?'<div class="note">After you press Pay, your UPI app opens. Your order is marked Paid only after the store verifies the payment.</div>':''}</div>
-  ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div style="height:70px"></div></div>
-  <div class="cbar"><button ${S.busy?'disabled':''} onclick="place()"><span>${S.busy?'Please wait\u2026':(S.method==='cod'?'Place order':'Pay '+inr(payable()))}</span><span>${S.busy?'':'&#8250;'}</span></button></div>`}
+    <button class="btn" style="margin-top:8px" onclick="pickPlace()">&#128205; ${S.f.lat?'Change the pin on the map':'Pin my address on the map (optional)'}</button>
+    ${S.f.lat?`<div class="mu" style="margin-top:6px">Address pinned. <a href="${GEO.link(S.f.lat,S.f.lng)}" target="_blank" rel="noopener">Open in Maps</a></div>`:''}
+    <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div></div>
+  <div class="note"><b>How you pay:</b> after the store weighs and packs your order, you get a UPI payment link (Google Pay, PhonePe or any UPI app) for the exact amount. Nothing to pay now.</div>
+  ${S.note?'<div class="note w">'+esc(S.note)+'</div>':''}${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div style="height:70px"></div></div>
+  <div class="cbar"><button ${S.busy?'disabled':''} onclick="place()"><span>${S.busy?'Checking stock…':'Place order'}</span><span>${S.busy?'':'&#8250;'}</span></button></div>`}
 function pickPlace(){GEO.pick({onSelect:function(p){S.f.lat=p.lat;S.f.lng=p.lng;if(p.address)S.f.address=p.address;LS.set('fbform',{name:S.f.name,mobile:S.f.mobile,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});draw();saveCartSoon()}})}
 function setMethod(k){S.method=k;LS.set('fbmethod',k);draw()}
 
+function stockMsgs(issues){return (issues||[]).map(i=>+i.available>0?i.name+': only '+kgs(+i.available)+' left (you wanted '+kgs(+i.wanted)+').':i.name+' just ran out.')}
+async function shortage(issues){
+  const m=stockMsgs(issues);try{await loadShop()}catch(e){}
+  fixCart();S.note='';S.err='Some items changed before your order was placed: '+m.join(' ')+' We updated your cart. Please check it and place the order again.';
+  S.view=lines().length?'cart':'shop';S.busy=false;draw()}
 async function place(){
-  if(S.busy)return;const f=S.f;S.err='';
+  if(S.busy)return;const f=S.f;S.err='';S.note='';
   if(f.name.trim().length<2)S.err='Enter your name';
   else if(!/^[0-9]{10}$/.test(f.mobile))S.err='Enter your 10 digit mobile number';
   else if(f.address.trim().length<5)S.err='Enter your full delivery address';
   else if(!lines().length)S.err='Your cart is empty';
-  else if(S.method!=='cod'&&!upiOk())S.err='Online payment is not set up yet. Choose Pay on delivery.';
+  else if(minOrder()>0&&itemsTotal()<minOrder())S.err='Minimum order for your area is '+inr(minOrder());
   if(S.err)return draw();
   S.busy=true;draw();
+  const items=lines().map(x=>({product_id:x.p.id,qty:x.q}));
+  const lat=S.f.lat!=null?S.f.lat:(S.geo&&S.geo.lat!=null?S.geo.lat:null),lng=S.f.lat!=null?S.f.lng:(S.geo&&S.geo.lat!=null?S.geo.lng:null);
   try{
-    const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:lines().map(x=>({product_id:x.p.id,qty:x.q})),p_key:S.key,p_method:S.method,p_lat:S.f.lat||null,p_lng:S.f.lng||null});
-    if(r.error)S.err=r.error;
-    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:'',lat:f.lat,lng:f.lng});window.scrollTo(0,0);
-      if(S.method==='cod'){S.view='done'}else{S.view='pay';S.busy=false;draw();await startPay(S.method)}}
+    /* 1. recheck stock BEFORE the order is placed */
+    const c=await rpc('check_cart',{p_location:S.loc,p_items:items});
+    if(!c.ok)return shortage(c.issues);
+    const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:items,p_key:S.key,p_method:'upi',p_lat:lat,p_lng:lng});
+    if(r.branch_changed){ /* the address belongs to another branch: switch and recheck the cart */
+      S.loc=r.location_id;S.zone=null;S.geo=Object.assign({},S.geo||{},{branch:r.location_id,branch_name:r.location_name});LS.set('fbgeo',S.geo);
+      try{const z=lat!=null?await rpc('locate_branch',{p_lat:lat,p_lng:lng}):null;if(z&&z.ok){S.zone={delivery_fee:z.delivery_fee,min_order:z.min_order,name:z.zone_name,branch_name:z.branch_name};LS.set('fbzone',S.zone)}}catch(e){}
+      await loadShop();const m=fixCart();S.note=r.message+(m.length?' '+m.join(' '):' Everything in your cart is available there.')+' Please check and press Place order again.';S.busy=false;S.view=lines().length?'checkout':'shop';return draw()}
+    if(r.code==='out_of_stock')return shortage(r.issues);
+    if(r.error){S.err=r.error;if(r.code==='no_zone'){S.nz={lat:lat,lng:lng,label:f.address.slice(0,60)}}}
+    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:'',lat:f.lat,lng:f.lng});window.scrollTo(0,0);S.view='done';try{await loadShop()}catch(e){}}
   }catch(e){S.err='Network problem. Press the button again. It will not create a second order.'}
   S.busy=false;draw()}
 
 /* Tell the server the customer opened a UPI app (status: Payment initiated), then open the app. This does NOT mean paid. */
 async function startPay(app){
   S.err='';
-  try{const r=await rpc('begin_store_payment',{p_order_no:S.order.order_no,p_token:tok(S.order)});if(r.error){S.err=r.error;return draw()}S.order=r.order}
+  try{const r=await rpc('begin_store_payment',{p_order_no:S.order.order_no,p_token:tok(S.order)});if(r.error){S.err=r.message||r.error;return draw()}S.order=Object.assign({},r.order,{access_token:tok(S.order)})}
   catch(e){S.err='Network problem. Try again.';return draw()}
   draw();if(UPI.isMobile())UPI.open(app,cfg())}
 async function payWith(app){if(S.busy)return;S.busy=true;draw();await startPay(app);S.busy=false;draw()}
@@ -202,12 +298,13 @@ async function cancelPay(){
 function copyLnk(){UPI.copy(cfg(),ok=>{S.err=ok?'':'Copying is not available in this browser. Open this page on your phone to pay.';S.note=ok?'Payment link copied. Paste it in a UPI-capable app or browser on your phone.':'';draw()})}
 
 function payScreen(){
-  const o=S.order,st=o.payment_status,open=['pending_payment','payment_initiated','failed'].includes(st);
+  const o=S.order,st=o.payment_status,open=['pending_payment','payment_initiated','failed'].includes(st)&&readyPay(o)&&o.status!=='cancelled',waitPack=['pending_payment','payment_initiated','failed'].includes(st)&&!readyPay(o)&&o.status!=='cancelled';
   const app=(k,t)=>`<button class="btn ${S.method===k?'p':''}" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.method='${k}';payWith('${k}')">${t}</button>`;
   return `<div class="page"><div class="ph"><button onclick="go('shop')" aria-label="Back">&#8592;</button><b>${st==='paid'?'Payment received':'Complete payment'}</b></div>
-  <div class="card"><div class="row"><b class="sp">Order ${esc(o.order_no)}</b>${payChip(st)}</div><div class="mu">${esc(ML[o.payment_method]||'')} &middot; order status: ${esc(o.status)}</div>
+  <div class="card"><div class="row"><b class="sp">Order ${esc(o.order_no)}</b>${payChip(st)}</div><div class="mu">Order status: <b>${esc(SL[o.status]||o.status)}</b>${o.weighed?' &middot; final weights applied':''}</div>
     <div class="row" style="margin-top:8px"><span class="sp mu">Amount to pay</span><b style="font-size:24px">${inr(o.total)}</b></div></div>
-  ${open?`<div class="card"><b>Pay with a UPI app</b>${app('gpay','Pay '+inr(o.total)+' with Google Pay')}${app('phonepe','Pay '+inr(o.total)+' with PhonePe')}${app('upi','Pay '+inr(o.total)+' with another UPI app')}
+  ${waitPack?`<div class="note w"><b>The store is weighing and packing your order.</b><br>This page updates by itself. The payment button appears here as soon as your order is packed and the final bill is ready.</div>`:''}
+  ${open?`<div class="card"><b>Final bill: ${o.items.map(it=>esc(it.name)+' '+kg(+it.qty)).join(', ')}</b></div><div class="card"><b>Pay with a UPI app</b>${app('gpay','Pay '+inr(o.total)+' with Google Pay')}${app('phonepe','Pay '+inr(o.total)+' with PhonePe')}${app('upi','Pay '+inr(o.total)+' with another UPI app')}
     ${UPI.isMobile()?'':`<div class="qr" id="qr"></div><div class="mu" style="text-align:center">On a computer? Scan this QR code with any UPI app on your phone.</div><button class="btn" style="margin-top:8px" onclick="copyLnk()">Copy payment link</button>`}
     <div class="note w" style="margin-top:12px">If the app does not open, try another option above. Not every phone opens every app from a web page.</div></div>
   <div class="card"><b>Already paid?</b><div class="mu">Enter the UPI transaction ID shown in your payment app, then press I have paid.</div>
@@ -217,35 +314,43 @@ function payScreen(){
   :`<div class="note">${esc(PL[st]||st)}.</div>`}
   ${S.note?'<div class="note">'+esc(S.note)+'</div>':''}${S.err?'<div class="err">'+esc(S.err)+'</div>':''}
   <button class="btn" style="margin-top:8px" onclick="go('shop')">Return to shop</button>
-  ${open?`<button class="btn" style="margin-top:8px;color:var(--rd)" ${S.busy?'disabled':''} onclick="cancelPay()">Cancel order</button>`:''}
+  ${(open||waitPack)&&o.status==='placed'?`<button class="btn" style="margin-top:8px;color:var(--rd)" ${S.busy?'disabled':''} onclick="cancelPay()">Cancel order</button>`:''}
   <button class="btn" style="margin-top:8px" onclick="go('orders')">My orders</button></div>`}
 
 function done(){const o=S.order;return `<div class="page"><div class="ph"><button onclick="go('shop')" aria-label="Back">&#8592;</button><b>Order placed</b></div>
-  <div class="ok"><div style="font-size:40px">&#9989;</div><b>Your order is placed</b><div class="mu">Order ID: <b>${esc(o.order_no)}</b></div><div class="mu">Payment: ${esc(ML[o.payment_method])} &middot; ${esc(PL[o.payment_status])}. The store will confirm your order shortly.</div></div>${orderCard(o,-1)}
-  <button class="btn p" onclick="go('shop')">Continue shopping</button><button class="btn" style="margin-top:8px" onclick="go('orders')">My orders</button></div>`}
-const stc=s=>s==='delivered'||s==='confirmed'?'g':s==='cancelled'?'r':'';
+  <div class="ok"><div style="font-size:40px">&#9989;</div><b>Your order is placed</b><div class="mu">Order ID: <b>${esc(o.order_no)}</b></div><div class="mu">Your items are reserved at ${esc(o.store)}. The store will weigh and pack them, then a UPI payment link appears on this page (and in My orders). This page updates by itself.</div></div>${orderCard(o,-1)}
+  ${o.payment_method!=='cod'&&readyPay(o)&&['pending_payment','payment_initiated','failed'].includes(o.payment_status)&&o.status!=='cancelled'?`<button class="btn p" style="margin-bottom:8px" onclick="S.view='pay';S.err='';draw()">Pay ${inr(o.total)} now</button>`:''}<button class="btn p" onclick="go('shop')">Continue shopping</button><button class="btn" style="margin-top:8px" onclick="go('orders')">My orders</button></div>`}
+const stc=s=>s==='delivered'?'g':s==='cancelled'?'r':'';
+const STEPS=['placed','accepted_by_store','packed','driver_assigned','picked_up','delivered'];
+function track(o){if(o.status==='cancelled')return '';const k=Math.max(0,STEPS.indexOf(o.status==='confirmed'?'accepted_by_store':o.status));return `<div class="mu" style="margin:6px 0">${STEPS.map((t,i)=>`<span style="${i<=k?'color:var(--g2);font-weight:700':''}">${i<=k?'●':'○'} ${esc(SL[t])}</span>`).join(' &rsaquo; ')}</div>`}
 function orderCard(o,i){const unpaid=o.payment_method!=='cod'&&['pending_payment','payment_initiated','failed'].includes(o.payment_status)&&o.status!=='cancelled';
-  return `<div class="card"><div class="row"><b class="sp">${esc(o.order_no)}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div><div class="mu">${fmt(o.placed_at)} &middot; ${esc(o.store)}</div>
-  ${o.items.map(it=>`<div class="row" style="padding:4px 0"><span class="sp">${esc(it.name)} <span class="mu">${kg(+it.qty)}</span></span><span>${inr(it.amount)}</span></div>`).join('')}
+  const wt=it=>o.weighed&&Math.abs(+it.ordered_qty-+it.qty)>0.0001?`<span class="mu">${kg(+it.qty)} <s>${kg(+it.ordered_qty)}</s></span>`:`<span class="mu">${kg(+it.qty)}</span>`;
+  return `<div class="card"><div class="row"><b class="sp">${esc(o.order_no)}</b><span class="st ${stc(o.status)}">${esc(SL[o.status]||o.status)}</span></div><div class="mu">${fmt(o.placed_at)} &middot; ${esc(o.store)}${o.driver_name?' &middot; Driver: '+esc(o.driver_name):''}</div>${track(o)}
+  ${o.items.map(it=>`<div class="row" style="padding:4px 0"><span class="sp">${esc(it.name)} ${wt(it)}</span><span>${+it.qty>0?inr(it.amount):'<span class="mu">not available</span>'}</span></div>`).join('')}
   ${+o.delivery_fee?`<div class="row" style="padding:4px 0"><span class="sp mu">Delivery charges</span><span>${inr(o.delivery_fee)}</span></div>`:''}
-  <div class="row" style="border-top:1px dashed var(--bd);margin-top:6px;padding-top:6px"><b class="sp">Final amount</b><b>${inr(o.total)}</b></div>
-  <div class="row" style="margin-top:6px"><span class="mu sp">Payment: ${esc(ML[o.payment_method]||'')}${o.payment_reference?' &middot; Ref '+esc(o.payment_reference):''}</span>${payChip(o.payment_status)}</div>
-  <div class="mu" style="margin-top:6px">Deliver to: ${esc(o.address)}</div>${unpaid&&i>=0?`<button class="btn p" style="margin-top:10px" onclick="resumePay(${i})">Pay now</button>`:''}</div>`}
+  <div class="row" style="border-top:1px dashed var(--bd);margin-top:6px;padding-top:6px"><b class="sp">${o.weighed?'Final amount':'Estimated amount'}</b><b>${inr(o.total)}</b></div>
+  <div class="row" style="margin-top:6px"><span class="mu sp">${o.payment_reference?'Ref '+esc(o.payment_reference):''}</span>${payChip(o.payment_status)}</div>
+  <div class="mu" style="margin-top:6px">Deliver to: ${esc(o.address)}</div>${unpaid&&i>=0?(readyPay(o)?`<button class="btn p" style="margin-top:10px" onclick="resumePay(${i})">Pay ${inr(o.total)} now</button>`:'<div class="note w" style="margin-top:10px">The store is packing your order. The pay button appears here when it is ready.</div>'):''}</div>`}
 function resumePay(i){S.order=S.orders[i];S.err='';S.note='';S.view='pay';window.scrollTo(0,0);draw()}
 
-async function loadOrders(){
-  const toks=Object.values(TK).slice(-20);S.err='';
-  if(!toks.length){S.orders=[];return draw()}
-  try{const r=await rpc('my_store_orders_by_tokens',{p_tokens:toks});S.orders=r.orders}catch(e){S.err=e.message;S.orders=[]}
-  draw()}
+async function loadOrders(){S.err='';await refreshOrders(true)}
+async function refreshOrders(force){
+  const toks=Object.values(TK).slice(-20);
+  if(!toks.length){S.orders=[];if(force)draw();return}
+  let r;try{r=await rpc('my_store_orders_by_tokens',{p_tokens:toks})}catch(e){if(force){S.err=e.message;S.orders=S.orders||[];draw()}return}
+  const sig=x=>JSON.stringify((x||[]).map(o=>[o.order_no,o.status,o.payment_status,o.total,o.driver_name]));
+  const changed=sig(r.orders)!==sig(S.orders);S.orders=r.orders;
+  if(S.order){const m=r.orders.find(x=>x.order_no===S.order.order_no);if(m){const a=sig([S.order]),b=sig([m]);S.order=Object.assign({},m,{access_token:S.order.access_token||TK[m.order_no]});if(a!==b)changed||(force=true)}}
+  if(force||changed)draw()}
+setInterval(()=>{if(document.visibilityState==='visible'&&['orders','done','pay'].includes(S.view)&&!S.busy&&!(document.activeElement&&document.activeElement.id==='ref'))refreshOrders(false)},15000);
 function orders(){return `<div class="page"><div class="ph"><button onclick="go('shop')" aria-label="Back">&#8592;</button><b>My orders</b></div>
   ${S.orders===null?'<div class="card mu">Loading\u2026</div>':(S.orders.length?S.orders.map((o,i)=>orderCard(o,i)).join(''):'<div class="card mu">No orders from this phone or browser yet.</div>')}
   ${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div class="mu" style="margin:8px 4px">Orders placed on this phone or browser are shown here.</div></div>`}
 
 function draw(){
   const a=$('app'),keep=document.activeElement&&document.activeElement.id==='q';
-  if(S.err&&S.view==='shop'){a.innerHTML='<div class="page"><div class="card err">'+esc(S.err)+'</div></div>';return}
-  a.innerHTML=S.view==='cart'?cart():S.view==='checkout'?checkout():S.view==='pay'?payScreen():S.view==='done'?done():S.view==='orders'?orders():shop();
+  if(S.err&&S.view==='shop'&&!S.prods.length){a.innerHTML='<div class="page"><div class="card err">'+esc(S.err)+'</div></div>';return}
+  a.innerHTML=(S.view==='cart'?cart():S.view==='checkout'?checkout():S.view==='pay'?payScreen():S.view==='done'?done():S.view==='orders'?orders():S.view==='locate'?locate():S.view==='nodeliver'?nodeliver():shop())+(S.toast?'<div class="toast">'+esc(S.toast)+'</div>':'');
   if(S.view==='pay'&&S.order&&upiOk()&&!UPI.isMobile()&&['pending_payment','payment_initiated','failed'].includes(S.order.payment_status)){const q=$('qr');if(q&&!q.dataset.d){q.dataset.d=1;UPI.qr(q,cfg())}}
   if(keep){const q=$('q');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}}}
 load();
