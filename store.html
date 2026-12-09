@@ -88,7 +88,7 @@ async function load(){
   try{S.pay=Object.assign(S.pay,await rpc('public_payment_config',{}))}catch(e){}
   const dl=QS.get('o'),dt=QS.get('t');
   if(dl&&dt){TK[dl]=dt;LS.set('fbtokens',TK);S.view='orders';draw();await refreshOrders(true);const m=(S.orders||[]).find(x=>x.order_no===dl);if(m){S.order=Object.assign({},m,{access_token:dt});S.view='pay'}else S.view='orders';history.replaceState(null,'',location.pathname);draw()}
-  if(!S.geo){if(S.view==='shop'){S.view='locate';draw();autoGPS()}return}
+  if(!S.geo){S.browse=true;try{await loadShop();S.prods.forEach(p=>{p.available=true;p.low=false;p.stock_kg=999});S.loc=''}catch(e){S.err=e.message}draw();return}
   await refreshLocation(true);
 }
 /* find the branch for the saved location again (zones may have changed since the last visit) */
@@ -98,7 +98,7 @@ async function refreshLocation(first){
   catch(e){S.err=e.message;S.view='shop';return draw()}
   if(!r.ok){S.nz=g;if(S.view==='shop'||S.view==='locate')S.view='nodeliver';return draw()}
   await setBranch(r,g,first)}
-async function setBranch(r,g,quiet){
+async function setBranch(r,g,quiet){S.browse=false;
   const changed=S.loc&&S.loc!==r.branch_id;
   S.geo=Object.assign({},g,{lat:g.lat!=null?g.lat:r.lat,lng:g.lng!=null?g.lng:r.lng,label:g.label||r.zone_name,zone:r.zone_name,branch:r.branch_id,branch_name:r.branch_name});
   S.zone={delivery_fee:r.delivery_fee,min_order:r.min_order,name:r.zone_name,branch_name:r.branch_name};
@@ -106,7 +106,7 @@ async function setBranch(r,g,quiet){
   try{await loadShop()}catch(e){S.err=e.message}
   const m=fixCart();if(changed&&m.length&&!quiet)toast(m.join(' '));
   if(S.view==='locate'||S.view==='nodeliver')S.view='shop';
-  draw()}
+  draw();if(S.pending){const id=S.pending;S.pending=null;if(prod(id)&&prod(id).available)chg(id,.5);else toast('That item is not available at your branch')}}
 /* make the cart match this branch's stock */
 function fixCart(){
   const msgs=[];
@@ -139,7 +139,7 @@ async function useArea(i){const z=S.zones[i];S.gpsBusy=true;draw();
   catch(e){S.gpsBusy=false;S.gerr=e.message;draw()}}
 function locate(){
   if(!S.zones)loadZones();
-  return `<div class="page"><div class="ph">${S.geo?'<button onclick="go(\'shop\')" aria-label="Back">&#8592;</button>':''}<b>Where should we deliver?</b></div>
+  return `<div class="page"><div class="ph"><button onclick="S.pending=null;go('shop')" aria-label="Back">&#8592;</button><b>Where should we deliver?</b></div>
   <div class="card"><div class="big">&#128205;</div><div class="mu" style="text-align:center;margin-bottom:10px">We show fresh stock from the branch nearest to you.</div>
   <button class="btn p" ${S.gpsBusy?'disabled':''} onclick="useGPS()">${S.gpsBusy?'Finding…':'Use my current location'}</button>
   ${S.gerr?'<div class="err">'+esc(S.gerr)+'</div>':''}</div>
@@ -184,7 +184,7 @@ const count=()=>lines().length;
 const kg=q=>(q%1===0?q.toFixed(0):(Math.round(q*100)/100).toString())+' kg';
 const img=p=>`${esc(p.emoji||'\ud83e\udd66')}${p.image_url?`<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`:''}`;
 
-function chg(id,d){const p=prod(id);if(!p)return;const mx=maxQty(p);let v=Math.max(0,Math.round((qty(id)+d)*2)/2);
+function chg(id,d){const p=prod(id);if(!p)return;if(d>0&&!S.geo){S.pending=id;S.view='locate';S.gerr='';draw();window.scrollTo(0,0);useGPS();return}const mx=maxQty(p);let v=Math.max(0,Math.round((qty(id)+d)*2)/2);
   if(d>0&&v>mx){v=mx;toast('Only '+kgs(mx)+' of '+p.name+' available')}
   if(v>0)S.cart[id]=v;else delete S.cart[id];LS.set('fbcart',S.cart);S.key=null;draw();saveCartSoon()}
 function go(v){S.view=v;S.err='';S.gerr='';S.note='';if(v==='cart'||v==='checkout')S.key=S.key||uid();S.note='';window.scrollTo(0,0);if(v==='orders'){S.orders=null;draw();loadOrders();return}draw()}
@@ -197,7 +197,7 @@ function stepper(p){const q=qty(p.id);return q>0?`<div class="step"><button aria
 function shop(){
   const q=S.q.trim().toLowerCase(),list=S.prods.filter(p=>(S.cat==='All'||p.category===S.cat)&&(!q||p.name.toLowerCase().includes(q)));
   const all=['All'].concat(S.cats);
-  return `<header><div class="top"><span class="logo">&#129530; Koodai</span><button class="loc" onclick="go('locate')"><small>Delivering to ${esc((S.geo&&S.geo.label)||'')} &middot; from ${esc(locName())}</small><b>&#128205; Change location &#9662;</b></button>
+  return `<header><div class="top"><span class="logo">&#129530; Koodai</span><button class="loc" onclick="go('locate')">${S.browse?`<small>Browsing the store</small><b>&#128205; Set delivery location &#9662;</b>`:`<small>Delivering to ${esc((S.geo&&S.geo.label)||'')} &middot; from ${esc(locName())}</small><b>&#128205; Change location &#9662;</b>`}</button>
   <div class="search"><input id="q" type="search" placeholder="Search fruits, vegetables..." value="${esc(S.q)}" oninput="S.q=this.value;grid()" aria-label="Search products"></div>
   <button class="hb" onclick="go('orders')">My orders</button><button class="hb g" onclick="go('cart')">&#128722; Cart${count()?' ('+count()+')':''}</button></div></header>
   <div class="layout"><nav class="cats" aria-label="Categories">${all.map(c=>`<button class="${S.cat===c?'on':''}" data-c="${esc(c)}" onclick="setCat(this.dataset.c)">${esc(c)}</button>`).join('')}</nav>
