@@ -68,7 +68,7 @@ const fmt=d=>new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hou
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const S={pay:{upi_id:null,merchant_name:'Koodai',delivery_fee:0,free_delivery_above:0},method:LS.get('fbmethod','gpay'),locs:[],cats:[],prods:[],loc:LS.get('fbloc',''),cat:'All',q:'',view:'shop',cart:LS.get('fbcart',{}),f:Object.assign({name:'',mobile:'',pin:'',address:'',note:''},LS.get('fbform',{})),key:null,busy:false,err:'',order:null,orders:null};
-S.geo=LS.get('fbgeo',null);S.zone=LS.get('fbzone',null);S.toast='';S.nz=null;S.zones=null;S.gpsBusy=false;
+S.geo=LS.get('fbgeo',null);S.zone=LS.get('fbzone',null);S.toast='';S.pm='upi';S.nz=null;S.zones=null;S.gpsBusy=false;
 if(S.geo&&S.geo.branch)S.loc=S.geo.branch;
 const QS=new URLSearchParams(location.search);
 
@@ -221,7 +221,9 @@ const minOrder=()=>+((S.zone&&S.zone.min_order)||0);
 const payable=()=>Math.max(0,itemsTotal()+delivery());
 const upiOk=()=>!!S.pay.upi_id;
 const SL={placed:'Order placed',confirmed:'Accepted by store',accepted_by_store:'Accepted by store',packed:'Packed',driver_assigned:'Driver assigned',picked_up:'On the way',delivered:'Delivered',cancelled:'Cancelled'};
-const readyPay=o=>['packed','driver_assigned','picked_up','delivered','confirmed'].includes(o.status);
+const readyPay=o=>!['cancelled','delivered'].includes(o.status);
+const otpBox=o=>o.delivery_otp?`<div class="ok" style="text-align:center;margin-top:10px"><div class="mu">Delivery OTP: tell this to the driver when your order arrives</div><div style="font-size:36px;font-weight:800;letter-spacing:8px">${esc(o.delivery_otp)}</div></div>`:'';
+const balNote=o=>{if(o.balance==null||Math.abs(+o.balance)<0.5)return '';const b=+o.balance;return b>0?`<div class="note w" style="margin-top:10px">The final weight came to ${inr(o.total)}. You paid ${inr(o.pay_amount)}. Please pay the extra <b>${inr(b)}</b> to the driver (cash or UPI).</div>`:`<div class="note" style="margin-top:10px">The final weight came to ${inr(o.total)}. You paid ${inr(o.pay_amount)}. The store will refund <b>${inr(-b)}</b> to you.</div>`};
 const cfg=()=>({pa:S.pay.upi_id,pn:S.pay.merchant_name||'Koodai',am:S.order.total,tn:'Order '+S.order.order_no,tr:S.order.order_no});
 const billRows=(sub,fee,disc,final)=>`<div><span>Subtotal</span><span>${inr(sub)}</span></div><div><span>Delivery charges</span><span style="${fee?'':'color:var(--g)'}">${fee?inr(fee):'FREE'}</span></div><div><span>Discounts and offers</span><span class="mu">${disc>0?'\u2212'+inr(disc):'No offers applied'}</span></div><div class="tot"><span>Final payable amount</span><span>${inr(final)}</span></div>`;
 
@@ -246,7 +248,9 @@ function checkout(){
     <button class="btn" style="margin-top:8px" onclick="pickPlace()">&#128205; ${S.f.lat?'Change the pin on the map':'Pin my address on the map (optional)'}</button>
     ${S.f.lat?`<div class="mu" style="margin-top:6px">Address pinned. <a href="${GEO.link(S.f.lat,S.f.lng)}" target="_blank" rel="noopener">Open in Maps</a></div>`:''}
     <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div></div>
-  <div class="note"><b>How you pay:</b> after the store weighs and packs your order, you get a UPI payment link (Google Pay, PhonePe or any UPI app) for the exact amount. Nothing to pay now.</div>
+  <div class="card"><b>How do you want to pay?</b>
+    <label class="row" style="padding:10px 0;gap:10px;cursor:pointer"><input type="radio" name="pm" ${S.pm!=='cod'?'checked':''} onchange="S.pm='upi';draw()"><span class="sp"><b>Pay online (UPI)</b><div class="mu">GPay, PhonePe or any UPI app, right after you place the order. If the final weight differs, the difference is refunded or paid to the driver.</div></span></label>
+    <label class="row" style="padding:10px 0;gap:10px;cursor:pointer"><input type="radio" name="pm" ${S.pm==='cod'?'checked':''} onchange="S.pm='cod';draw()"><span class="sp"><b>Pay on delivery</b><div class="mu">Pay cash or UPI to the driver when your order arrives. You pay the final weighed amount.</div></span></label></div>
   ${S.note?'<div class="note w">'+esc(S.note)+'</div>':''}${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div style="height:70px"></div></div>
   <div class="cbar"><button ${S.busy?'disabled':''} onclick="place()"><span>${S.busy?'Checking stock…':'Place order'}</span><span>${S.busy?'':'&#8250;'}</span></button></div>`}
 function pickPlace(){GEO.pick({center:S.f.lat!=null?{lat:S.f.lat,lng:S.f.lng}:(S.geo&&S.geo.lat!=null?{lat:S.geo.lat,lng:S.geo.lng}:null),onSelect:function(p){S.f.lat=p.lat;S.f.lng=p.lng;if(p.address)S.f.address=p.address;LS.set('fbform',{name:S.f.name,mobile:S.f.mobile,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});draw();saveCartSoon()}})}
@@ -272,14 +276,14 @@ async function place(){
     /* 1. recheck stock BEFORE the order is placed */
     const c=await rpc('check_cart',{p_location:S.loc,p_items:items});
     if(!c.ok)return shortage(c.issues);
-    const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:items,p_key:S.key,p_method:'upi',p_lat:lat,p_lng:lng});
+    const r=await rpc('place_store_order',{p_location:S.loc,p_mobile:f.mobile,p_name:f.name,p_address:f.address,p_note:f.note,p_items:items,p_key:S.key,p_method:S.pm==='cod'?'cod':'upi',p_lat:lat,p_lng:lng});
     if(r.branch_changed){ /* the address belongs to another branch: switch and recheck the cart */
       S.loc=r.location_id;S.zone=null;S.geo=Object.assign({},S.geo||{},{branch:r.location_id,branch_name:r.location_name});LS.set('fbgeo',S.geo);
       try{const z=lat!=null?await rpc('locate_branch',{p_lat:lat,p_lng:lng}):null;if(z&&z.ok){S.zone={delivery_fee:z.delivery_fee,min_order:z.min_order,name:z.zone_name,branch_name:z.branch_name};LS.set('fbzone',S.zone)}}catch(e){}
       await loadShop();const m=fixCart();S.note=r.message+(m.length?' '+m.join(' '):' Everything in your cart is available there.')+' Please check and press Place order again.';S.busy=false;S.view=lines().length?'checkout':'shop';return draw()}
     if(r.code==='out_of_stock')return shortage(r.issues);
     if(r.error){S.err=r.error;if(r.code==='no_zone'){S.nz={lat:lat,lng:lng,label:f.address.slice(0,60)}}}
-    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:'',lat:f.lat,lng:f.lng});window.scrollTo(0,0);S.view='done';try{await loadShop()}catch(e){}}
+    else{S.order=r.order;if(S.order.access_token){TK[S.order.order_no]=S.order.access_token;LS.set('fbtokens',TK)}clearTimeout(cartT);rpc('mark_store_cart_converted',{p_token:CT,p_order_no:S.order.order_no}).catch(()=>{});cartLast='';S.cart={};LS.set('fbcart',S.cart);S.key=null;LS.set('fbform',{name:f.name,mobile:f.mobile,address:f.address,note:'',lat:f.lat,lng:f.lng});window.scrollTo(0,0);S.view=S.order.payment_method==='cod'?'done':'pay';try{await loadShop()}catch(e){}}
   }catch(e){S.err='Network problem. Press the button again. It will not create a second order.'}
   S.busy=false;draw()}
 
@@ -306,7 +310,7 @@ function payScreen(){
   const o=S.order,st=o.payment_status,open=['pending_payment','payment_initiated','failed'].includes(st)&&readyPay(o)&&o.status!=='cancelled',waitPack=['pending_payment','payment_initiated','failed'].includes(st)&&!readyPay(o)&&o.status!=='cancelled';
   const app=(k,t)=>`<button class="btn ${S.method===k?'p':''}" style="margin-top:8px" ${S.busy?'disabled':''} onclick="S.method='${k}';payWith('${k}')">${t}</button>`;
   return `<div class="page"><div class="ph"><button onclick="go('shop')" aria-label="Back">&#8592;</button><b>${st==='paid'?'Payment received':'Complete payment'}</b></div>
-  <div class="card"><div class="row"><b class="sp">Order ${esc(o.order_no)}</b>${payChip(st)}</div><div class="mu">Order status: <b>${esc(SL[o.status]||o.status)}</b>${o.weighed?' &middot; final weights applied':''}</div>
+  <div class="card"><div class="row"><b class="sp">Order ${esc(o.order_no)}</b>${payChip(st)}</div><div class="mu">Order status: <b>${esc(SL[o.status]||o.status)}</b>${o.weighed?' &middot; final weights applied':''}</div>${balNote(o)}${otpBox(o)}${!o.weighed&&open?'<div class="mu" style="margin-top:6px">This is the estimated bill. The store weighs your items and the final bill may change a little.</div>':''}
     <div class="row" style="margin-top:8px"><span class="sp mu">Amount to pay</span><b style="font-size:24px">${inr(o.total)}</b></div></div>
   ${waitPack?`<div class="note w"><b>The store is weighing and packing your order.</b><br>This page updates by itself. The payment button appears here as soon as your order is packed and the final bill is ready.</div>`:''}
   ${open?`<div class="card"><b>Final bill: ${o.items.map(it=>esc(it.name)+' '+kg(+it.qty)).join(', ')}</b></div><div class="card"><b>Pay with a UPI app</b>${app('gpay','Pay '+inr(o.total)+' with Google Pay')}${app('phonepe','Pay '+inr(o.total)+' with PhonePe')}${app('upi','Pay '+inr(o.total)+' with another UPI app')}
@@ -323,7 +327,7 @@ function payScreen(){
   <button class="btn" style="margin-top:8px" onclick="go('orders')">My orders</button></div>`}
 
 function done(){const o=S.order;return `<div class="page"><div class="ph"><button onclick="go('shop')" aria-label="Back">&#8592;</button><b>Order placed</b></div>
-  <div class="ok"><div style="font-size:40px">&#9989;</div><b>Your order is placed</b><div class="mu">Order ID: <b>${esc(o.order_no)}</b></div><div class="mu">Your items are reserved at ${esc(o.store)}. The store will weigh and pack them, then a UPI payment link appears on this page (and in My orders). This page updates by itself.</div></div>${orderCard(o,-1)}
+  <div class="ok"><div style="font-size:40px">&#9989;</div><b>Your order is placed</b><div class="mu">Order ID: <b>${esc(o.order_no)}</b></div><div class="mu">Your items are reserved at ${esc(o.store)}. The store will weigh and pack them. This page updates by itself.</div></div>${orderCard(o,-1)}
   ${o.payment_method!=='cod'&&readyPay(o)&&['pending_payment','payment_initiated','failed'].includes(o.payment_status)&&o.status!=='cancelled'?`<button class="btn p" style="margin-bottom:8px" onclick="S.view='pay';S.err='';draw()">Pay ${inr(o.total)} now</button>`:''}<button class="btn p" onclick="go('shop')">Continue shopping</button><button class="btn" style="margin-top:8px" onclick="go('orders')">My orders</button></div>`}
 const stc=s=>s==='delivered'?'g':s==='cancelled'?'r':'';
 const STEPS=['placed','accepted_by_store','packed','driver_assigned','picked_up','delivered'];
@@ -335,7 +339,7 @@ function orderCard(o,i){const unpaid=o.payment_method!=='cod'&&['pending_payment
   ${+o.delivery_fee?`<div class="row" style="padding:4px 0"><span class="sp mu">Delivery charges</span><span>${inr(o.delivery_fee)}</span></div>`:''}
   <div class="row" style="border-top:1px dashed var(--bd);margin-top:6px;padding-top:6px"><b class="sp">${o.weighed?'Final amount':'Estimated amount'}</b><b>${inr(o.total)}</b></div>
   <div class="row" style="margin-top:6px"><span class="mu sp">${o.payment_reference?'Ref '+esc(o.payment_reference):''}</span>${payChip(o.payment_status)}</div>
-  <div class="mu" style="margin-top:6px">Deliver to: ${esc(o.address)}</div>${unpaid&&i>=0?(readyPay(o)?`<button class="btn p" style="margin-top:10px" onclick="resumePay(${i})">Pay ${inr(o.total)} now</button>`:'<div class="note w" style="margin-top:10px">The store is packing your order. The pay button appears here when it is ready.</div>'):''}</div>`}
+  <div class="mu" style="margin-top:6px">Deliver to: ${esc(o.address)}</div>${balNote(o)}${otpBox(o)}${unpaid&&i>=0?`<button class="btn p" style="margin-top:10px" onclick="resumePay(${i})">Pay ${inr(o.total)} now</button>`:''}</div>`}
 function resumePay(i){S.order=S.orders[i];S.err='';S.note='';S.view='pay';window.scrollTo(0,0);draw()}
 
 async function loadOrders(){S.err='';await refreshOrders(true)}
