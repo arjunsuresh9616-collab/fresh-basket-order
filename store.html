@@ -133,6 +133,10 @@ async function usePin(){
   S.gpsBusy=true;S.gerr='';draw();
   try{const r=await rpc('locate_by_pincode',{p_pin:v});S.gpsBusy=false;const g={pin:v,label:'Pincode '+v};if(!r.ok){S.nz=g;S.view='nodeliver';return draw()}await setBranch(r,g,false)}
   catch(e){S.gpsBusy=false;S.gerr=e.message;draw()}}
+async function mapLoc(){GEO.mapPick(S.geo&&S.geo.lat!=null?{lat:S.geo.lat,lng:S.geo.lng}:null,async p=>{
+  const lab=(p.address||'Pinned location').split(',').slice(0,2).join(',').trim(),g={lat:p.lat,lng:p.lng,label:lab};S.gpsBusy=true;S.gerr='';draw();
+  try{const r=await rpc('locate_branch',{p_lat:g.lat,p_lng:g.lng});S.gpsBusy=false;if(r.ok)await setBranch(r,g,false);else{S.nz=g;S.view='nodeliver';draw()}}
+  catch(e){S.gpsBusy=false;S.gerr=e.message;draw()}})}
 async function loadZones(){if(S.zones||S.zl)return;S.zl=1;try{S.zones=await rpc('public_zones',{})}catch(e){S.zones=[]}draw()}
 async function useArea(i){const z=S.zones[i];S.gpsBusy=true;draw();
   try{const r=await rpc('locate_branch',{p_lat:z.lat,p_lng:z.lng});S.gpsBusy=false;if(r.ok)await setBranch(r,{lat:z.lat,lng:z.lng,label:z.name},false);else{S.nz={lat:z.lat,lng:z.lng,label:z.name};S.view='nodeliver';draw()}}
@@ -142,6 +146,7 @@ function locate(){
   return `<div class="page"><div class="ph"><button onclick="S.pending=null;go('shop')" aria-label="Back">&#8592;</button><b>Where should we deliver?</b></div>
   <div class="card"><div class="big">&#128205;</div><div class="mu" style="text-align:center;margin-bottom:10px">We show fresh stock from the branch nearest to you.</div>
   <button class="btn p" ${S.gpsBusy?'disabled':''} onclick="useGPS()">${S.gpsBusy?'Finding…':'Use my current location'}</button>
+  <button class="btn" style="margin-top:8px" ${S.gpsBusy?'disabled':''} onclick="mapLoc()">Choose on the map (roads and streets)</button>
   ${S.gerr?'<div class="err">'+esc(S.gerr)+'</div>':''}</div>
   <div class="card"><b>Or enter your pincode</b><input class="f" id="pin" inputmode="numeric" maxlength="6" placeholder="6 digit pincode"><button class="btn" style="margin-top:8px" ${S.gpsBusy?'disabled':''} onclick="usePin()">Check my pincode</button></div>
   <div class="card"><b>Or pick your area</b>${S.zones===null?'<div class="mu">Loading…</div>':(S.zones.length?S.zones.map((z,i)=>`<button class="zb" ${S.gpsBusy?'disabled':''} onclick="useArea(${i})">${esc(z.name)} <span class="mu">&middot; ${esc(z.branch_name)}</span></button>`).join(''):'<div class="mu">No areas yet.</div>')}</div></div>`}
@@ -244,7 +249,7 @@ function checkout(){
   <div class="note"><b>How you pay:</b> after the store weighs and packs your order, you get a UPI payment link (Google Pay, PhonePe or any UPI app) for the exact amount. Nothing to pay now.</div>
   ${S.note?'<div class="note w">'+esc(S.note)+'</div>':''}${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div style="height:70px"></div></div>
   <div class="cbar"><button ${S.busy?'disabled':''} onclick="place()"><span>${S.busy?'Checking stock…':'Place order'}</span><span>${S.busy?'':'&#8250;'}</span></button></div>`}
-function pickPlace(){GEO.pick({onSelect:function(p){S.f.lat=p.lat;S.f.lng=p.lng;if(p.address)S.f.address=p.address;LS.set('fbform',{name:S.f.name,mobile:S.f.mobile,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});draw();saveCartSoon()}})}
+function pickPlace(){GEO.pick({center:S.f.lat!=null?{lat:S.f.lat,lng:S.f.lng}:(S.geo&&S.geo.lat!=null?{lat:S.geo.lat,lng:S.geo.lng}:null),onSelect:function(p){S.f.lat=p.lat;S.f.lng=p.lng;if(p.address)S.f.address=p.address;LS.set('fbform',{name:S.f.name,mobile:S.f.mobile,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});draw();saveCartSoon()}})}
 function setMethod(k){S.method=k;LS.set('fbmethod',k);draw()}
 
 function stockMsgs(issues){return (issues||[]).map(i=>+i.available>0?i.name+': only '+kgs(+i.available)+' left (you wanted '+kgs(+i.wanted)+').':i.name+' just ran out.')}
