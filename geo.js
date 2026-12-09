@@ -33,13 +33,27 @@ window.GEO = (function () {
       if (q.length < 3) { msg.textContent = ''; return; }
       msg.textContent = 'Searching\u2026';
       t = setTimeout(function () {
-        fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=in&q=' + encodeURIComponent(q))
-          .then(function (r) { return r.json(); })
-          .then(function (a) {
-            list.innerHTML = ''; msg.textContent = a.length ? '' : 'No match found. Try a nearby landmark, or use your current location.';
-            a.forEach(function (r) { row(r.display_name, null, function () { choose({ address: r.display_name, lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6) }); }); });
-          })
-          .catch(function () { msg.textContent = 'Search is not available right now. Use your current location, or type your address in the box on the page.'; });
+        var words = q.replace(/[,.]/g, ' ').split(/\s+/).filter(Boolean);
+        var tries = [q, q + ', Chennai', q + ', Tamil Nadu'];
+        if (words.length > 1) {
+          tries.push(words.slice(-2).join(' ') + ', Tamil Nadu');
+          tries.push(words[words.length - 1] + ', Tamil Nadu');
+          tries.push(words[0] + ' ' + words[words.length - 1] + ', Tamil Nadu');
+        }
+        var near = false, i = 0;
+        function go() {
+          if (i >= tries.length) { list.innerHTML = ''; msg.textContent = 'No match found. Try a nearby landmark or just the area name, or use your current location.'; return; }
+          var tq = tries[i++];
+          fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=in&viewbox=79.6,13.5,80.6,12.6&q=' + encodeURIComponent(tq))
+            .then(function (r) { return r.json(); })
+            .then(function (a) {
+              if (!a.length) return go();
+              list.innerHTML = ''; msg.textContent = (i > 3) ? 'Exact street not found. Showing the nearest area. Choose it, then fix the address in the box.' : '';
+              a.forEach(function (r) { row(r.display_name, null, function () { choose({ address: r.display_name, lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6) }); }); });
+            })
+            .catch(function () { msg.textContent = 'Search is not available right now. Use your current location, or type your address in the box on the page.'; });
+        }
+        go();
       }, 600);
     };
     en.onclick = function () {
