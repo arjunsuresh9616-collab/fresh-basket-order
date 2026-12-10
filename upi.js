@@ -3,8 +3,14 @@
    so an order is marked Paid only after the store verifies the payment. */
 window.UPI = {
   isAndroid: function () { return /Android/i.test(navigator.userAgent || ''); },
-  isIOS: function () { return /iPhone|iPad|iPod/i.test(navigator.userAgent || ''); },
-  isMobile: function () { return this.isAndroid() || this.isIOS(); },
+  isIOS: function () { return /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (/Macintosh/i.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1); },
+  /* a phone or tablet: also catches "desktop site" mode and in-app browsers that hide the word Android/iPhone */
+  isMobile: function () {
+    var ua = navigator.userAgent || '';
+    if (this.isAndroid() || this.isIOS() || /Mobile|Silk|Opera Mini/i.test(ua)) return true;
+    if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+    return (navigator.maxTouchPoints || 0) > 1 && Math.min(screen.width, screen.height) <= 900;
+  },
   /* c = { pa: merchant UPI ID, pn: shop name, am: amount, tn: order note, tr: unique order reference } */
   params: function (c) {
     var e = encodeURIComponent;
