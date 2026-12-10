@@ -68,7 +68,7 @@ const fmt=d=>new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hou
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const S={pay:{upi_id:null,merchant_name:'Koodai',delivery_fee:0,free_delivery_above:0},method:LS.get('fbmethod','gpay'),locs:[],cats:[],prods:[],loc:LS.get('fbloc',''),cat:'All',q:'',view:'shop',cart:LS.get('fbcart',{}),f:Object.assign({name:'',mobile:'',pin:'',address:'',note:''},LS.get('fbform',{})),key:null,busy:false,err:'',order:null,orders:null};
-S.geo=LS.get('fbgeo',null);S.zone=LS.get('fbzone',null);S.toast='';S.pm='upi';S.app=LS.get('fbapp','gpay');S.begun={};S.chg=false;S.nz=null;S.zones=null;S.gpsBusy=false;
+S.geo=LS.get('fbgeo',null);S.zone=LS.get('fbzone',null);S.toast='';S.pm=LS.get('fbpm','upi');S.edit=false;S.app=LS.get('fbapp','gpay');S.begun={};S.chg=false;S.nz=null;S.zones=null;S.gpsBusy=false;
 if(S.geo&&S.geo.branch)S.loc=S.geo.branch;
 const QS=new URLSearchParams(location.search);
 
@@ -121,12 +121,12 @@ let toastT=null;function toast(t){S.toast=t;draw();clearTimeout(toastT);toastT=s
 /* ---- location screens ---- */
 function autoGPS(){if(navigator.geolocation)useGPS(true);else S.err='',draw()}
 function useGPS(auto){
-  if(!navigator.geolocation){S.gerr='Your browser cannot share location. Enter your pincode or pick your area below.';return draw()}
+  if(!navigator.geolocation){S.gerr='Your browser cannot share location. Please choose your location on the map.';return draw()}
   S.gpsBusy=true;S.gerr='';draw();
   navigator.geolocation.getCurrentPosition(async p=>{
     S.gpsBusy=false;const g={lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),label:'Current location'};
     try{const r=await rpc('locate_branch',{p_lat:g.lat,p_lng:g.lng});if(!r.ok){S.nz=g;S.view='nodeliver';return draw()}await setBranch(r,g,false)}catch(e){S.gerr=e.message;draw()}
-  },e=>{S.gpsBusy=false;S.gerr=e&&e.code===1?'Location permission was denied. No problem: enter your pincode or pick your area below.':'We could not find your location. Enter your pincode or pick your area below.';draw()},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
+  },e=>{S.gpsBusy=false;S.gerr=e&&e.code===1?'Location permission was denied. No problem: choose your location on the map instead.':'We could not find your location. Please choose it on the map.';draw()},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
 async function usePin(){
   const v=(($('pin')||{}).value||'').trim();
   if(!/^[0-9]{6}$/.test(v)){S.gerr='Enter a 6 digit pincode';return draw()}
@@ -142,14 +142,12 @@ async function useArea(i){const z=S.zones[i];S.gpsBusy=true;draw();
   try{const r=await rpc('locate_branch',{p_lat:z.lat,p_lng:z.lng});S.gpsBusy=false;if(r.ok)await setBranch(r,{lat:z.lat,lng:z.lng,label:z.name},false);else{S.nz={lat:z.lat,lng:z.lng,label:z.name};S.view='nodeliver';draw()}}
   catch(e){S.gpsBusy=false;S.gerr=e.message;draw()}}
 function locate(){
-  if(!S.zones)loadZones();
-  return `<div class="page"><div class="ph"><button onclick="S.pending=null;go('shop')" aria-label="Back">&#8592;</button><b>Where should we deliver?</b></div>
-  <div class="card"><div class="big">&#128205;</div><div class="mu" style="text-align:center;margin-bottom:10px">We show fresh stock from the branch nearest to you.</div>
-  <button class="btn p" ${S.gpsBusy?'disabled':''} onclick="useGPS()">${S.gpsBusy?'Finding…':'Use my current location'}</button>
-  <button class="btn" style="margin-top:8px" ${S.gpsBusy?'disabled':''} onclick="mapLoc()">Choose on the map (roads and streets)</button>
-  ${S.gerr?'<div class="err">'+esc(S.gerr)+'</div>':''}</div>
-  <div class="card"><b>Or enter your pincode</b><input class="f" id="pin" inputmode="numeric" maxlength="6" placeholder="6 digit pincode"><button class="btn" style="margin-top:8px" ${S.gpsBusy?'disabled':''} onclick="usePin()">Check my pincode</button></div>
-  <div class="card"><b>Or pick your area</b>${S.zones===null?'<div class="mu">Loading…</div>':(S.zones.length?S.zones.map((z,i)=>`<button class="zb" ${S.gpsBusy?'disabled':''} onclick="useArea(${i})">${esc(z.name)} <span class="mu">&middot; ${esc(z.branch_name)}</span></button>`).join(''):'<div class="mu">No areas yet.</div>')}</div></div>`}
+  return `<div class="page"><div class="ph"><button onclick="S.pending=null;go('shop')" aria-label="Back">&#8592;</button><b>Delivery location</b></div>
+  <div style="text-align:center;padding:18px 8px 6px"><div style="width:84px;height:84px;border-radius:50%;background:var(--gl);display:inline-flex;align-items:center;justify-content:center;font-size:40px">&#128205;</div>
+  <h2 style="margin:14px 0 4px">Where should we deliver?</h2><div class="mu">We show fresh stock from the branch nearest to you. You only do this once. We remember it next time.</div></div>
+  <div style="padding:14px 4px"><button class="btn p" style="padding:16px;font-size:16px" ${S.gpsBusy?'disabled':''} onclick="useGPS()">${S.gpsBusy?'Finding you\u2026':'&#128205; Use my current location'}</button>
+  <button class="btn" style="margin-top:10px;padding:16px;font-size:16px;background:var(--card);border:1.5px solid var(--bd);color:var(--tx)" ${S.gpsBusy?'disabled':''} onclick="mapLoc()">&#128506; Choose on the map</button>
+  ${S.gerr?'<div class="err" style="text-align:center">'+esc(S.gerr)+'</div>':''}</div></div>`}
 function nodeliver(){const g=S.nz||{};const lab=g.label||(g.pin?'Pincode '+g.pin:'');
   return `<div class="page"><div class="ph"><button onclick="go('locate')" aria-label="Back">&#8592;</button><b>Not available yet</b></div>
   <div class="card" style="text-align:center"><div class="big">&#128222;</div><b style="font-size:20px">We don't deliver here yet</b><div class="mu" style="margin-top:6px">Tell us where you are and we will let you know when Koodai reaches your area.</div></div>
@@ -242,23 +240,26 @@ function cart(){
 function checkout(){
   const L=lines();if(!L.length)return cart();
   return `<div class="page"><div class="ph"><button onclick="go('cart')" aria-label="Back">&#8592;</button><b>Checkout</b></div>
-  <div class="card"><b>&#128205; Delivering to</b>
+  ${known()&&!S.edit?`<div class="card" style="display:flex;gap:12px;align-items:flex-start"><div style="width:38px;height:38px;border-radius:12px;background:var(--gl);display:flex;align-items:center;justify-content:center;flex:none">&#127968;</div><div class="sp"><b>Deliver to ${esc(S.f.name)}</b><div class="mu">${esc(S.f.address)}</div><div class="mu">&#9742; ${esc(S.f.mobile)} &middot; from ${esc(locName())}</div></div><button type="button" style="border:0;background:none;color:var(--g2);font-weight:800" onclick="S.edit=true;draw()">Change</button></div>`
+  :`<div class="card"><b>&#128205; Delivering to</b>
     <input class="f" placeholder="Your name" value="${esc(S.f.name)}" oninput="S.f.name=this.value;saveCartSoon()">
     <input class="f" inputmode="numeric" maxlength="10" placeholder="Mobile number (10 digits)" value="${esc(S.f.mobile)}" oninput="S.f.mobile=this.value.trim();saveCartSoon()">
     <textarea class="f" rows="3" placeholder="Full delivery address (house or flat number, landmark)" oninput="S.f.address=this.value;saveCartSoon()">${esc(S.f.address)}</textarea>
     <button class="btn" style="margin-top:8px" onclick="pickPlace()">&#128205; ${S.f.lat?'Change the pin on the map':'Pin my address on the map (optional)'}</button>
     ${S.f.lat?`<div class="mu" style="margin-top:6px">Address pinned. <a href="${GEO.link(S.f.lat,S.f.lng)}" target="_blank" rel="noopener">Open in Maps</a></div>`:''}
-    <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div></div>
+    <div class="mu" style="margin-top:8px">Delivering from <b>${esc(locName())}</b>.</div>${known()?'<button class="btn p" style="margin-top:10px" onclick="S.edit=false;draw()">Save address</button>':''}</div>`}
   <div class="mu" style="font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:4px 2px 8px">Pay with</div>
   <div class="card" style="border:2px solid ${S.pm==='upi'?'var(--g)':'var(--bd)'}">
-    <label class="row" style="gap:10px;cursor:pointer"><input type="radio" name="pm" style="width:20px;height:20px" ${S.pm==='upi'?'checked':''} onchange="S.pm='upi';draw()"><span class="sp"><b>UPI app</b><div class="mu">Opens your app with the amount filled in</div></span><span class="st g">FREE</span></label>
+    <label class="row" style="gap:10px;cursor:pointer"><input type="radio" name="pm" style="width:20px;height:20px" ${S.pm==='upi'?'checked':''} onchange="setPm('upi')"><span class="sp"><b>UPI app</b><div class="mu">Opens your app with the amount filled in</div></span><span class="st g">FREE</span></label>
     ${S.pm==='upi'?`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px">${[['gpay','GPay','#1a73e8'],['phonepe','PhonePe','#5f259f'],['paytm','Paytm','#00b9f1'],['upi','Other','#667269']].map(a=>`<button type="button" class="btn" style="padding:10px 2px;font-size:12px;background:var(--card);border:2px solid ${S.app===a[0]?'var(--g)':'var(--bd)'};color:var(--tx)" onclick="S.app='${a[0]}';LS.set('fbapp','${a[0]}');draw()"><span style="display:block;width:26px;height:26px;border-radius:50%;background:${a[2]};color:#fff;line-height:26px;margin:0 auto 4px;font-size:13px">${a[1][0]}</span>${a[1]}</button>`).join('')}</div>`:''}</div>
-  <div class="card" style="border:2px solid ${S.pm==='qr'?'var(--g)':'var(--bd)'}"><label class="row" style="gap:10px;cursor:pointer"><input type="radio" name="pm" style="width:20px;height:20px" ${S.pm==='qr'?'checked':''} onchange="S.pm='qr';draw()"><span class="sp"><b>Scan QR code</b><div class="mu">Pay from another phone</div></span></label></div>
-  <div class="card" style="border:2px solid ${S.pm==='cod'?'var(--g)':'var(--bd)'}"><label class="row" style="gap:10px;cursor:pointer"><input type="radio" name="pm" style="width:20px;height:20px" ${S.pm==='cod'?'checked':''} onchange="S.pm='cod';draw()"><span class="sp"><b>Cash on delivery</b><div class="mu">Pay the driver at your door. You pay the final weighed amount.</div></span></label></div>
+  <div class="card" style="border:2px solid ${S.pm==='qr'?'var(--g)':'var(--bd)'}"><label class="row" style="gap:10px;cursor:pointer"><input type="radio" name="pm" style="width:20px;height:20px" ${S.pm==='qr'?'checked':''} onchange="setPm('qr')"><span class="sp"><b>Scan QR code</b><div class="mu">Pay from another phone</div></span></label></div>
+  <div class="card" style="border:2px solid ${S.pm==='cod'?'var(--g)':'var(--bd)'}"><label class="row" style="gap:10px;cursor:pointer"><input type="radio" name="pm" style="width:20px;height:20px" ${S.pm==='cod'?'checked':''} onchange="setPm('cod')"><span class="sp"><b>Cash on delivery</b><div class="mu">Pay the driver at your door. You pay the final weighed amount.</div></span></label></div>
   <div class="card"><b>Order summary</b>${L.map(x=>`<div class="row" style="padding:6px 0"><span class="sp">${esc(x.p.name)}<div class="mu">${kg(x.q)} × ${inr(x.p.price)}</div></span><b>${inr(x.q*x.p.price)}</b></div>`).join('')}</div>
   <div class="card bill"><b>Estimated bill</b>${billRows(itemsTotal(),delivery(),0,payable())}<div class="mu" style="margin-top:6px">The store weighs your items. The final bill is based on the actual weight.</div></div>
   ${S.note?'<div class="note w">'+esc(S.note)+'</div>':''}${S.err?'<div class="err">'+esc(S.err)+'</div>':''}<div style="height:70px"></div></div>
   <div class="cbar"><button ${S.busy?'disabled':''} onclick="place()"><span>${S.busy?'Checking stock…':'Total '+inr(payable())}</span><span>${S.busy?'':(S.pm==='cod'?'Place order':'Pay '+inr(payable()))+' &#8250;'}</span></button></div>`}
+function setPm(k){S.pm=k;LS.set('fbpm',k);draw()}
+const known=()=>!!(S.f.name&&/^[0-9]{10}$/.test(S.f.mobile||'')&&S.f.address&&S.f.address.trim().length>=8);
 function pickPlace(){GEO.pick({center:S.f.lat!=null?{lat:S.f.lat,lng:S.f.lng}:(S.geo&&S.geo.lat!=null?{lat:S.geo.lat,lng:S.geo.lng}:null),onSelect:function(p){S.f.lat=p.lat;S.f.lng=p.lng;if(p.address)S.f.address=p.address;LS.set('fbform',{name:S.f.name,mobile:S.f.mobile,address:S.f.address,note:'',lat:S.f.lat,lng:S.f.lng});draw();saveCartSoon()}})}
 function setMethod(k){S.method=k;LS.set('fbmethod',k);draw()}
 
