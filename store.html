@@ -162,12 +162,11 @@ let toastT=null;function toast(t){S.toast=t;draw();clearTimeout(toastT);toastT=s
 /* ---- location screens ---- */
 function autoGPS(){if(navigator.geolocation)useGPS(true);else S.err='',draw()}
 function useGPS(auto){
-  if(!navigator.geolocation){S.gerr='Your browser cannot share location. Please choose your location on the map.';return draw()}
   S.gpsBusy=true;S.gerr='';draw();
-  navigator.geolocation.getCurrentPosition(async p=>{
+  GEO.getPos(async p=>{
     S.gpsBusy=false;const g={lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),label:'Current location'};
     try{const r=await rpc('locate_branch',{p_lat:g.lat,p_lng:g.lng});if(!r.ok){S.nz=g;S.view='nodeliver';return draw()}await setBranch(r,g,false)}catch(e){S.gerr=e.message;draw()}
-  },e=>{S.gpsBusy=false;S.gerr=e&&e.code===1?'Location permission was denied. No problem: choose your location on the map instead.':'We could not find your location. Please choose it on the map.';draw()},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
+  },e=>{S.gpsBusy=false;S.gerr=GEO.errText(e);draw()})}
 async function usePin(){
   const v=(($('pin')||{}).value||'').trim();
   if(!/^[0-9]{6}$/.test(v)){S.gerr='Enter a 6 digit pincode';return draw()}
